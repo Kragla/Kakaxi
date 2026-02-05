@@ -1,0 +1,5 @@
+### 水平排列 垂直底部对齐(如高度不一定的图片) 换行
+display:flex;align-items:flex-end;flex-wrap:wrap;
+
+### 水平排列靠左 垂直居中 - margin可用
+display: flex;align-items: center;justify-content: flex-start;

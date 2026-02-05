@@ -1,0 +1,266 @@
+### download 下载文件
+using HttpClient client = new();
+var response = await client.GetAsync({下载地址});
+if (response.StatusCode != HttpStatusCode.OK)
+{
+    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 下载失败: {response.ReasonPhrase}");
+    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {await response.Content.ReadAsStringAsync()}");
+    return false;
+}
+
+await using (var fs = new FileStream({下载的zip压缩包文件路径}, FileMode.Create, FileAccess.Write, FileShare.None))
+{
+    await response.Content.CopyToAsync(fs);
+}
+
+Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 下载完成");
+return true;
+
+
+
+### headers Content-MD5 Date
+HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Post, requestUri);
+string date = DateTime.UtcNow.ToString("r"); // RFC1123 格式, 如: "Mon, 19 May 2025 02:42:26 GMT"
+// 正确设置Content-Md5作为内容头
+string contentMd5 = CalculateMd5(jsonBody);
+// 计算签名 c88f2ab43741dde4e58085148557ba07c54c0268
+string signature = CalculateSignature(appSecret, contentMd5, "application/json", date);
+
+request.Headers.Clear();
+// 设置请求头
+request.Headers.Add("Date", date);
+// 这里的Authorization值是没有scheme的, 默认是会验证scheme的会失败, 所以需要不验证的方式添加
+request.Headers.TryAddWithoutValidation("Authorization", $"WPS-2:{appId}:{signature}");
+
+// 创建请求内容
+request.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+request.Content.Headers.Add("Content-MD5", contentMd5);
+
+
+
+
+### headers Authorization - Basic token
+//byte[] b = Encoding.Default.GetBytes($"{clientId}:{clientSecret}");
+//var str = Convert.ToBase64String(b);
+//client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", str);
+client.SetBasicAuthentication(clientId, clientSecret);
+
+
+
+
+### headers Authorization - Bearer token
+httpClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "xxxtokenvalue");
+
+
+
+
+### request post请求 json & bearer token
+using var client = new HttpClient();
+
+string mediaType = "application/json";
+string bodyContent = File.ReadAllText(@"json参数保存的文件");
+
+HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);
+client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", "ACCESS_TOKEN");
+var res = await client.PostAsync("https://YOUDOMAIN/api/Xxx", parameters);
+res.ReasonPhrase.Dump();
+(await res.Content.ReadAsStringAsync()).Dump();
+
+
+
+
+### request post请求 参数 parameters header ContentType form-data 表单上传文件
+string _boundary = "EAD567A8E8524B2FAC2E0628ABB6DF6E";
+
+var requestContent = new MultipartFormDataContent(_boundary);
+IEnumerable<string> files = []; // 需要上传的文件
+foreach (var file in files)
+{
+    var fileContent = await System.IO.File.ReadAllBytesAsync(file);
+    var byteArrayContent = new ByteArrayContent(fileContent);
+
+    var slashIndex = file.LastIndexOf('/');
+    var backSlashIndex = file.LastIndexOf('\\');
+    var index = slashIndex > backSlashIndex ? slashIndex : backSlashIndex;
+    var fileName = file[(index + 1)..];
+    // 接口参数名也必须是files, 参数类型是IFormFileCollection
+    requestContent.Add(byteArrayContent, "files", fileName);
+}
+
+// 依赖注入httpClientFactory
+var httpClient = httpClientFactory.CreateClient(_uploadClient);
+await httpClient.PostAsync("XXXUploadUrl", requestContent);
+
+
+
+
+### request post请求 参数 parameters header ContentType json 接收参数为字符串(id)
+string mediaType = "application/json";
+string bodyContent = "\"12\"";
+HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);
+
+
+
+
+### request post请求 参数 parameters header ContentType json
+string mediaType = "application/json";
+string bodyContent = "{\"id\":1}";
+HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);
+
+
+
+
+### request post请求 参数 parameters header ContentType x-www-form-urlencoded
+string mediaType = "application/x-www-form-urlencoded";
+string bodyContent = "id=1&name=zhangsan";
+HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);
+
+
+
+
+###  获取token - 授权码模式根据code
+string clientId = "XXId";
+string clientSecret = "XXSecret";
+string tokenEndpoint = "XX";
+string userInformationEndpoint = "XX";
+
+using var client = httpClientFactory.CreateClient();
+var accessToken = await RedisHelper.GetAsync(configuration, $"token_{clientId}");
+if (string.IsNullOrWhiteSpace(accessToken))
+{
+    //byte[] b = Encoding.Default.GetBytes($"{clientId}:{clientSecret}");
+    //var str = Convert.ToBase64String(b);
+    //client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", str);
+	client.SetBasicAuthentication(clientId, clientSecret);
+
+	var tokenRequestParameters = new Dictionary<string, string>()
+	{
+		{ "client_id", clientId },
+		{ "redirect_uri", "" },
+		{ "client_secret", clientSecret },
+		{ "code", code },
+		{ "grant_type", "authorization_code" },
+	};
+
+	var requestContent = new FormUrlEncodedContent(tokenRequestParameters!);
+
+	var requestMessage = new HttpRequestMessage(HttpMethod.Post, tokenEndpoint);
+	requestMessage.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+	requestMessage.Content = requestContent;
+	requestMessage.Version = client.DefaultRequestVersion;
+	var response = await client.SendAsync(requestMessage);
+	if (response.IsSuccessStatusCode)
+	{
+		var payload = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+		if (payload.RootElement.TryGetProperty("access_token", out var accessTokenProp) && payload.RootElement.TryGetProperty("expires_in", out var expiresInProp))
+		{
+			accessToken = accessTokenProp.GetString();
+			var expireIn = expiresInProp.GetInt32();
+			if (expireIn > 10)
+			{
+				_ = RedisHelper.CacheAsync(configuration, $"token_{clientId}", accessToken, expireIn - 10);
+			}
+		}
+		else
+		{
+            throw new Exception($"获取access_token失败: {payload.RootElement}");
+		}
+	}
+	else
+	{
+		throw new Exception($"获取access_token失败");
+	}
+}
+
+UserInfoRequest userInfoRequest = new()
+{
+	Address = userInformationEndpoint,
+	Token = accessToken
+};
+
+var userinfo = await client.GetUserInfoAsync(userInfoRequest);
+string userId = userinfo.TryGet("id");
+
+
+
+
+### 发送通用httpclient请求
+if (string.IsNullOrWhiteSpace(dto.Url))
+{
+    throw new Exception("接口地址不能为空");
+}
+
+var headsInfo = ResolveJsonParameters(dto.Headers);
+if (headsInfo is null)
+{
+    throw new Exception("自定义请求头必须是json字符串");
+}
+
+var bodyInfo = ResolveJsonParameters(dto.Body);
+if (bodyInfo is null)
+{
+    throw new Exception("请求体必须是json字符串");
+}
+
+var queryInfo = ResolveJsonParameters(dto.Query);
+if (queryInfo is null)
+{
+    throw new Exception("查询参数必须是json字符串");
+}
+
+using var client = httpClientFactory.CreateClient();
+
+var token = Request.Headers["Authorization"].FirstOrDefault()?.Replace("Bearer ", "");
+client.DefaultRequestHeaders.Authorization = new Sys.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token); 
+foreach (var head in headsInfo.Item2)
+{
+    client.DefaultRequestHeaders.Add(head.Key, head.Value.ToString());
+}
+
+HttpContent content;
+HttpResponseMessage response;
+if (dto.Method.Equals("post", StringComparison.OrdinalIgnoreCase))
+{
+    if (dto.ContentType.Contains("json"))
+    {
+        content = new StringContent(bodyInfo.Item1, Encoding.UTF8, dto.ContentType);
+    }
+    else
+    {
+        content = new FormUrlEncodedContent(bodyInfo.Item2.Select(x => new KeyValuePair<string, string>(x.Key, x.Value.ToString())));
+    }
+    response = await client.PostAsync(dto.Url, content);
+}
+else
+{
+    string queryString = string.Empty;
+    foreach (var item in queryInfo.Item2)
+    {
+        queryString += $"{item.Key}={item.Value}&";
+    }
+    if (!string.IsNullOrWhiteSpace(queryString))
+    {
+        queryString = queryString.TrimEnd('&');
+        dto.Url = dto.Url.Contains('?') ? $"{dto.Url}&{queryString}" : $"{dto.Url}?{queryString}";
+    }
+    response = await client.GetAsync(dto.Url);
+}
+
+string responseContent = await response.Content.ReadAsStringAsync();
+var responseObj = JsonConvert.DeserializeObject(responseContent);
+if (responseObj is null)
+{
+    throw new Exception($"请求错误: {response.StatusCode}");
+}
+
+object result;
+if (responseObj is JObject dataObj)
+{
+    var dataProp = dataObj.Properties().FirstOrDefault(x => x.Name.Equals("data", StringComparison.OrdinalIgnoreCase));
+    result = dataProp?.Value;
+}
+else
+{
+    result = responseObj;
+}
+return result;

@@ -1,0 +1,5 @@
+### code-server vscode 扩展位置
+/root/.local/share/code-server/extensions
+
+### vscode Windows 扩展位置
+c:\Users\{USERNAME}\.vscode\extensions\

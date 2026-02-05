@@ -1,0 +1,9 @@
+### openssl本地生成证书
+openssl genrsa -out ca.key 2048
+openssl req -x509 -new -key ca.key -out ca.crt
+openssl genrsa -out server.key 2048
+openssl req -new -key server.key -out server.csr
+openssl x509 -req -sha256 -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 3650 -out server.crt
+
+### yum 查看缺少的组件(libXss.so.1)应该安装什么包
+repoquery --nvr --whatprovides libXss.so.1

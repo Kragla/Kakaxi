@@ -113,5 +113,3 @@ Expression<Func<XxxEntityClass, bool>> filterExpression =
     Expression.Lambda<Func<XxxEntityClass, bool>>(resultCondition, pe);	// 创建最终 lambda 表达式
 List<XxxEntityClass> list = context.XxxEntityClass.Where(filterExpression).ToList();	// 执行查询
 
-
-### #IF:\!{0,1}\w+\.Contains\(\w+\).+?#IFEND

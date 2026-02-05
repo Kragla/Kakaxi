@@ -16,3 +16,24 @@ vmrun suspend "D:\Xxx\vm\MyCentos.vmx"
 
 ### vmware - start启动
 vmrun -T ws start "D:\Xxx\vm\MyCentos.vmx"
+
+### 开启卓越新能选项
+powercfg -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61
+
+### env 环境变量 - set - 临时添加到 PATH（注意分号）
+$Env:Path = $Env:Path + ";C:\Your\Path"
+
+### env 环境变量 - set - 永久添加到用户 PATH
+$currentPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$newPath = $currentPath + ";C:\Your\Path"
+[Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+
+### env 环境变量 - set - 临时设置Claude环境变量
+$env:ANTHROPIC_BASE_URL = "https://dashscope.aliyuncs.com/apps/anthropic"; $env:ANTHROPIC_AUTH_TOKEN = "你的API密钥"; $env:ANTHROPIC_MODEL = "qwen3-max"
+
+### env 环境变量 - get - 列出所有环境变量
+Get-ChildItem Env:
+
+### env 环境变量 - get - 查看特定环境变量
+[Environment]::GetEnvironmentVariable("变量名", "User")
+[Environment]::GetEnvironmentVariable("变量名", "Machine")

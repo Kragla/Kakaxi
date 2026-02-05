@@ -1,0 +1,48 @@
+### 处理返回结果 处理API响应数据
+fetch("http://my.oauthserver.com/connect/authorize?client_id=INTERNAL00000000CODE&redirect_uri=http%3A%2F%2Fmy.oauthserver.com%3A6006%2Foidc-callback&response_type=code&scope=email profile roles openid my.api&state=5d926c2f2d17427292874683a94623ba&code_challenge=WIFhbkprQuOjfq2rLgpughK_SVWhasf_LlhglcSq4aQ&code_challenge_method=S256&acr_values=idp:WeChatPublic&response_mode=query", requestOptions)
+        .then(response => response.text())
+        .then(result => { window.data = result; alert(result) })
+        .catch(error => alert(error));
+
+
+### 处理返回结果 请求页面 获取html 局部更新页面 动态加载script
+fetch(pagePath).then(response => response.text()).then(html => {
+    const tempDiv = document.createElement('div')
+    tempDiv.innerHTML = html;
+
+    // 单独处理脚本
+    const scripts = tempDiv.getElementsByTagName('script')
+    for (let i = 0; i < scripts.length; i++) {
+        html = html.replace(scripts[i].outerHTML, '');
+    }
+
+    document.querySelector('.page-container').innerHTML = html
+    for (let i = 0; i < scripts.length; i++) {
+        const newScript = document.createElement('script')
+        newScript.text = scripts[i].innerHTML
+        if (scripts[i].src) {
+            newScript.src = scripts[i].src
+            // 每次加上不同的版本号参数, 否则只有第一次会执行, 第二次及以后再次加载js不执行(除非刷新浏览器)
+            newScript.src = newScript.src.indexOf('v=') > -1 ? newScript.src.replace(/v=\d+/, `v=${new Date().getTime()}`) : newScript.src + `?v=${new Date().getTime()}`
+        }
+        // 脚本中的变量可能在当前页面脚本中已经声明, 会冲突
+        newScript.setAttribute('type', 'module')
+        document.querySelector('.page-container').appendChild(newScript)
+    }
+
+    // 更新浏览器地址栏，但不刷新页面
+    // history.pushState(null, null, pagePath);
+}).catch(err => console.error('加载内容失败:', err));
+
+
+### post请求 表单发送参数(application/x-www-form-urlencoded)
+fetch("https://YOURDOMAIN/api/...", {
+    "method": "post",
+    "headers": {
+        "content-type": "application/x-www-form-urlencoded",
+    },
+    "body": "param1=val1&param2=val2&param3=val3"
+})
+    .then(response => response.text())
+    .then(result => { window.data = result; alert(result) })
+    .catch(error => alert(error));

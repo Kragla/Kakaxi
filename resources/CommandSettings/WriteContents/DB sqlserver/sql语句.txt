@@ -1,0 +1,34 @@
+### 历史占用大量CPU的查询
+SELECT TOP 10  qs.last_execution_time, st.text AS batch_text,
+    SUBSTRING(st.TEXT, (qs.statement_start_offset / 2) + 1, ((CASE qs.statement_end_offset WHEN - 1 THEN DATALENGTH(st.TEXT) ELSE qs.statement_end_offset END - qs.statement_start_offset) / 2) + 1) AS statement_text,
+    (qs.total_worker_time / 1000) / qs.execution_count AS avg_cpu_time_ms,
+    (qs.total_elapsed_time / 1000) / qs.execution_count AS avg_elapsed_time_ms,
+    qs.total_logical_reads / qs.execution_count AS avg_logical_reads,
+    (qs.total_worker_time / 1000) AS cumulative_cpu_time_all_executions_ms,
+    (qs.total_elapsed_time / 1000) AS cumulative_elapsed_time_all_executions_ms
+FROM sys.dm_exec_query_stats qs
+CROSS APPLY sys.dm_exec_sql_text(sql_handle) st
+ORDER BY(qs.total_worker_time / qs.execution_count) DESC
+
+
+### password 修改账号密码
+ALTER LOGIN sa WITH NAME = NEW_NAME,PASSWORD='NEW_PASSWORD'
+
+
+### 分组后, 字段多个值(多行)合并成一行(用","分隔)
+SELECT 
+    {要分组的字段}, 
+    STUFF((
+        SELECT ', ' + CAST({多个值的合并成一行的字段} AS NVARCHAR(10))
+        FROM {要查询的表} AS sub
+        WHERE sub.{要分组的字段} = main.{要分组的字段}
+        ORDER BY {多个值的要用逗号分隔合并成一行的字段}
+        FOR XML PATH(''), TYPE).value('.', 'NVARCHAR(MAX)')
+    , 1, 2, '') AS records,
+    COUNT(1)
+FROM 
+    {要查询的表} AS main
+GROUP BY 
+    {要分组的字段}
+ORDER BY 
+    COUNT(1) DESC;

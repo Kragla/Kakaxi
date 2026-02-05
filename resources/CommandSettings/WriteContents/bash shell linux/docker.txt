@@ -1,0 +1,376 @@
+### install 安装docker - debian12
+# 更新apt安装依赖
+apt update
+apt upgrade -y
+apt install curl vim wget gnupg dpkg apt-transport-https lsb-release ca-certificates
+# 添加apt源( 清华 TUNA 的国内源, 下载docker)
+curl -sS https://download.docker.com/linux/debian/gpg | gpg --dearmor > /usr/share/keyrings/docker-ce.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/docker-ce.gpg] https://mirrors.tuna.tsinghua.edu.cn/docker-ce/linux/debian $(lsb_release -sc) stable" > /etc/apt/sources.list.d/docker.list
+# 更新apt, 安装docker和docker compose插件
+apt update
+apt install docker-ce docker-ce-cli containerd.io docker-compose-plugin
+# 修改Docker配置
+cat > /etc/docker/daemon.json << EOF
+{
+    "log-driver": "json-file",
+    "log-opts": {
+        "max-size": "20m",
+        "max-file": "3"
+    },
+    "ipv6": true,
+    "fixed-cidr-v6": "fd00:dead:beef:c0::/80",
+    "experimental":true,
+    "ip6tables":true
+}
+EOF
+# 启动/重启docker
+systemctl restart docker
+# 给"docker compose"命令添加别名"dc"
+echo 'alias dc="docker compose"' >> ~/.bashrc 
+source ~/.bashrc
+# 设置开机自启
+systemctl enable docker
+
+
+### remove uninstall 卸载docker
+sudo yum remove docker \
+                  docker-client \
+                  docker-client-latest \
+                  docker-common \
+                  docker-latest \
+                  docker-latest-logrotate \
+                  docker-logrotate \
+                  docker-engine
+#  yum list installed |grep docker 查看未卸载的docker相关程序
+
+
+### --add-host host-gateway 访问宿主机 添加域名访问主机
+--add-host=host.docker.internal:host-gateway
+
+
+### 镜像 image apt切换源 - 上海交大
+sed -i 's@deb.debian.org@mirror.sjtu.edu.cn@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image apt切换源 - 华为云
+sed -i 's@deb.debian.org@repo.huaweicloud.com@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image apt切换源 - 南京大学
+sed -i 's@deb.debian.org@mirror.nju.edu.cn@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image apt切换源 - 清华
+sed -i 's@deb.debian.org@mirrors.tuna.tsinghua.edu.cn@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image apt切换源 - 腾讯云
+sed -i 's@deb.debian.org@mirrors.cloud.tencent.com@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image apt切换源 - 阿里云
+sed -i 's@deb.debian.org@mirrors.aliyun.com@g' /etc/apt/sources.list.d/debian.sources
+
+
+### 镜像 image 镜像仓库地址 /etc/docker/daemon.json
+{
+  "registry-mirrors": [
+    "https://n1e68db5.mirror.aliyuncs.com",
+    "https://docker.1panel.live",
+    "https://docker.nju.edu.cn",
+    "https://docker.m.daocloud.io",
+    "https://dockerproxy.com",
+    "https://hub-mirror.c.163.com",
+    "https://docker.mirrors.ustc.edu.cn",
+    "https://registry.docker-cn.com",
+    "https://registry.cn-hangzhou.aliyuncs.com"
+  ],
+  "log-driver":"json-file",
+  "log-opts": {"max-size":"500m", "max-file":"3"}
+}
+
+
+### cp copy拷贝文件 容器到主机 - nginx myapp.web index.html
+docker cp myapp.web:/usr/share/nginx/html/index.html /www/wwwroot/sites/myapp.web/index.html
+
+
+### cp copy拷贝文件 主机到容器 - nginx myapp.web index.html
+docker cp /www/wwwroot/sites/myapp.web/index.html myapp.web:/usr/share/nginx/html/index.html
+
+
+### cp copy拷贝文件 主机到容器
+docker cp /usr/local/somefilt.txt 容器名:/usr/local/somefile.json
+
+
+### path logs对应的日志文件位置
+/var/lib/docker/containers/xxxcontainer_id/xxxcontainer_id-json.log
+
+
+### path 日志目录 var-lib-docker-containers
+cd /var/lib/docker/containers
+
+
+### path 默认挂载目录 var-lib-docker-volumes
+/var/lib/docker/volumes/
+
+
+### logs 查看时间段内的日志
+docker logs -t --since="2024-03-22T10:00:00" --until "2024-03-22T10:05:00" my_container
+
+
+### rm 删除容器 指定镜像的所有容器
+image="youimage:tag"
+
+# 获取运行中的容器 ID 列表
+running_containers=$(docker ps -a --filter "ancestor=$image" -q)
+
+# 检查是否存在运行中的容器
+if [ -z "$running_containers" ]; then
+  echo "没有找到运行中的容器。"
+else
+  # 循环删除每个容器
+  for container_id in $running_containers; do
+    echo "删除容器：$container_id"
+    docker stop $container_id
+    docker rm $container_id
+  done
+fi
+
+docker rmi $image
+docker-compose up -d
+
+
+### run -e 添加环境变量 .netcore
+-e ASPNETCORE_ENVIRONMENT=Development
+
+
+### run mysql 运行一个5.7版本的MySQL容器
+docker run -v /var/local/mysql/mysqldata:/var/lib/mysql -v /var/local/mysql/conf:/etc/mysql/conf.d -v /var/local/mysql/log:/var/log/mysql -p 3306:3306 --name mysql -e MYSQL_ROOT_PASSWORD=1234567 -d mysql:5.7 --lower_case_table_names=1
+
+
+### save-load 从tar压缩文件载入镜像image
+docker load < tooljet.img.tar
+
+
+### save-load 镜像image保存为tar压缩包 tooljet
+docker save tooljet/try:latest > tooljet.img.tar
+
+
+### 动态批量操作 多个容器 - 重启所有容器
+# -q只获取容器id
+docker restart $(docker ps -q)
+
+
+### 动态批量操作 多个镜像 - 删除标签包含8.0.0的镜像
+docker images | awk '$2 ~ /8\.0\.0/ {print $1":"$2}' | xargs -I {} docker rmi {}
+
+
+### 配置 config setting 日志保留 网络设置
+cat /etc/docker/daemon.json
+{
+  "registry-mirrors": [
+    "https://n1e68db5.mirror.aliyuncs.com",
+    "https://docker.1panel.live",
+    "https://docker.nju.edu.cn",
+    "https://docker.m.daocloud.io",
+    "https://dockerproxy.com",
+    "https://hub-mirror.c.163.com",
+    "https://docker.mirrors.ustc.edu.cn",
+    "https://registry.docker-cn.com",
+    "https://registry.cn-hangzhou.aliyuncs.com"
+  ],
+  "log-driver":"json-file",
+  "log-opts": {"max-size":"500m", "max-file":"3"},
+  "bip":"192.168.240.111/24"
+}
+
+
+### docker compose部署milvus standalone
+version: '3.5'
+
+services:
+  etcd:
+    container_name: milvus-etcd
+    image: quay.io/coreos/etcd:v3.5.18
+    environment:
+      - ETCD_AUTO_COMPACTION_MODE=revision
+      - ETCD_AUTO_COMPACTION_RETENTION=1000
+      - ETCD_QUOTA_BACKEND_BYTES=4294967296
+      - ETCD_SNAPSHOT_COUNT=50000
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/etcd:/etcd
+    command: etcd -advertise-client-urls=http://127.0.0.1:2379 -listen-client-urls http://0.0.0.0:2379 --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  minio:
+    container_name: milvus-minio
+    image: minio/minio:RELEASE.2023-03-20T20-16-18Z
+    environment:
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    ports:
+      - "9001:9001"
+      - "9000:9000"
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/minio:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+
+  standalone:
+    container_name: milvus-standalone
+    image: milvusdb/milvus:v2.5.5
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+    - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      MINIO_ADDRESS: minio:9000
+    volumes:
+      - ${DOCKER_VOLUME_DIRECTORY:-.}/volumes/milvus:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 30s
+      start_period: 90s
+      timeout: 20s
+      retries: 3
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    depends_on:
+      - "etcd"
+      - "minio"
+
+  attu:
+    container_name: milvus-attu
+    image: zilliz/attu:v2.5
+    ports:
+      - "8000:3000"
+    depends_on:
+      - "standalone"
+
+networks:
+  default:
+    name: milvus
+
+
+### 脚本 动态删除指定容器和镜像 支持备份
+#!/bin/bash
+
+# 颜色定义
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+NC='\033[0m' # No Color
+
+# 用法检查
+if [ $# -eq 0 ]; then
+    echo "用法: $0 <容器名称关键字> [-f]"
+    echo "示例: $0 myapp"
+    echo "  -f  强制模式，不提示确认（危险）"
+    exit 1
+fi
+
+KEYWORD=$1
+FORCE=false
+
+if [ "$2" == "-f" ]; then
+    FORCE=true
+fi
+
+# 获取所有匹配关键字的容器（包括已停止的）
+# 格式: ID|名称|镜像|状态
+CONTAINERS=$(docker ps -a --filter "name=$KEYWORD" --format "{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}" 2>/dev/null)
+
+if [ -z "$CONTAINERS" ]; then
+    echo -e "${YELLOW}未找到包含关键字 '$KEYWORD' 的容器${NC}"
+    exit 0
+fi
+
+# 显示找到的容器
+echo -e "${YELLOW}找到以下匹配的容器：${NC}"
+echo "----------------------------------------"
+echo "$CONTAINERS" | while IFS='|' read -r ID NAME IMAGE STATUS; do
+    # 判断运行状态
+    if [[ "$STATUS" == *"Up"* ]]; then
+        STATUS_COLOR="${GREEN}运行中${NC}"
+    else
+        STATUS_COLOR="${RED}已停止${NC}"
+    fi
+    printf "容器: ${GREEN}%-20s${NC} 镜像: %-30s 状态: %b\n" "$NAME" "$IMAGE" "$STATUS_COLOR"
+done
+echo "----------------------------------------"
+
+# 提取涉及的镜像列表（去重）
+IMAGES=$(echo "$CONTAINERS" | cut -d'|' -f3 | sort -u)
+
+# 确认提示
+if [ "$FORCE" = false ]; then
+    echo ""
+    echo -e "${RED}警告: 此操作将停止并删除以上容器，并尝试删除相关镜像${NC}"
+    read -p "确认继续? (yes/no): " confirm
+    if [ "$confirm" != "yes" ]; then
+        echo "操作已取消"
+        exit 0
+    fi
+fi
+
+echo ""
+echo "=== 开始清理 ==="
+
+# 1. 停止并删除容器
+echo "停止并删除容器..."
+CONTAINER_IDS=$(echo "$CONTAINERS" | cut -d'|' -f1)
+
+echo "$CONTAINER_IDS" | while read -r CID; do
+    if [ -n "$CID" ]; then
+        # 停止（如果正在运行）
+        docker stop "$CID" > /dev/null 2>&1 && echo "  ✓ 已停止: $CID"
+        # 删除
+        if docker rm "$CID" > /dev/null 2>&1; then
+            echo -e "  ${GREEN}✓ 已删除容器:${NC} $CID"
+        else
+            echo -e "  ${RED}✗ 删除失败:${NC} $CID"
+        fi
+    fi
+done
+
+# 2. 删除镜像（带安全检查）
+echo ""
+echo "检查并删除镜像..."
+
+echo "$IMAGES" | while read -r IMG; do
+    if [ -n "$IMG" ]; then
+        # 检查该镜像是否还被其他容器使用（不包含目标关键字的容器）
+        OTHER_CONTAINERS=$(docker ps -a --filter "ancestor=$IMG" --format "{{.Names}}" 2>/dev/null | grep -v "$KEYWORD" | tr '\n' ' ')
+        
+        if [ -n "$OTHER_CONTAINERS" ]; then
+            echo -e "  ${YELLOW}⚠ 跳过镜像:${NC} $IMG"
+            echo "    原因: 还被其他容器使用: $OTHER_CONTAINERS"
+        else
+            # 检查镜像是否存在（可能标签为 none）
+            if docker inspect "$IMG" > /dev/null 2>&1; then
+                echo "  删除镜像: $IMG"
+                if docker rmi "$IMG" > /dev/null 2>&1; then
+                    echo -e "    ${GREEN}✓ 已删除镜像${NC}"
+                else
+                    echo -e "    ${RED}✗ 删除失败${NC} (可能为基础镜像或正在被其他进程使用)"
+                fi
+            fi
+        fi
+    fi
+done
+
+echo ""
+echo -e "${GREEN}=== 清理完成 ===${NC}"
+
+# 重新启动服务
+cd /www/wwwroot/
+docker-compose up -d

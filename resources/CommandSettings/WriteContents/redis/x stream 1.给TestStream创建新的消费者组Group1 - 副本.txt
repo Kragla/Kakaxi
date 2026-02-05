@@ -1,1 +1,0 @@
-XGROUP CREATE TestStream Group1 $

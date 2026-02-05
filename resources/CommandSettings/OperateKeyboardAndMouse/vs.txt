@@ -1,0 +1,9 @@
+hotkey >>> ctrl >>> f
+input >>> namespace
+press >>> enter
+press >>> esc
+press >>> esc
+press >>> end
+press >>> ;
+hotkey >>> ctrl >>> k >>> e
+hotkey >>> ctrl >>> s

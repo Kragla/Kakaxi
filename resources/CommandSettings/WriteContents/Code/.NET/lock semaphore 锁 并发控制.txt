@@ -1,0 +1,81 @@
+### 同步代码使用锁
+object _lockObj = new ();
+
+async Task TestLock()
+{
+	lock (_lockObj)
+	{
+		File.ReadAllText(@"D:/xxx.txt");
+	}
+}
+
+
+### 某段代码同一时间只有一个线程执行
+static SemaphoreSlim _semaphoneSlimLock = new(1, 1);
+
+await _semaphoneSlimLock.WaitAsync();
+// finally保证异常时也会-1
+try
+{
+    // CODING... 即使此时正面临大并发场景, 任何时刻只有一个线程执行此块代码
+}
+finally
+{
+    _semaphoneSlimLock.Release();
+}
+
+
+### 某段代码只会第一次执行一次(单例, 某些缓存等)
+if (代码还未执行)
+{
+    try
+    {
+        await _semaphoneSlimLock.WaitAsync();
+        if (代码还未执行)
+        {
+            // CODING... 只会执行一次的代码
+        }
+    }
+    catch (Exception)
+    {
+    }
+    finally
+    {
+        _semaphoneSlimLock.Release();
+    }
+}
+
+
+### 多线程并发场景, 控制线程不超过5个
+using System.Threading;
+
+static SemaphoreSlim semaphore = new SemaphoreSlim(0, 5); // 最大并发数为5
+var start = DateTime.Now;
+Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} semaphore中有{semaphore.CurrentCount}个可用的信号量");
+
+Task[] tasks = new Task[20];
+for (int i = 0; i < 20; i++)
+{
+    tasks[i] = Task.Run(async () =>
+    {
+        string taskId = Task.CurrentId.HasValue ? Task.CurrentId.Value.ToString() : "N/A";
+        Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 任务 {taskId} 等待进入临界区");
+        await semaphore.WaitAsync(); // 等待信号量
+        try
+        {
+            Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 任务 {taskId} 进入临界区");
+            await Task.Delay(1000);
+            System.Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 任务 {taskId} 离开临界区");
+        }
+        finally
+        {
+            semaphore.Release();
+        }
+    });
+}
+Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} semaphore中有{semaphore.CurrentCount}个可用的信号量");
+// 释放5个信号量, 允许5个任务进入临界区
+semaphore.Release(5);
+await Task.WhenAll(tasks);
+var end = DateTime.Now;
+Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 所有任务完成, 共耗时 {(end - start).TotalSeconds}s");

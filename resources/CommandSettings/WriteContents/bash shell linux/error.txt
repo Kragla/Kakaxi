@@ -1,0 +1,17 @@
+### 开机错误 启动错误 /dev/sda1: recoverying journal 需修复磁盘/dev/sda1
+fsck -y /dev/sda1 # exist 或 reboot -f
+
+
+### nodejs 缺少GLIBC2.25 GLIBC2.27 GLIBC2.28 安装最高版glibc2.28即可
+wget https://mirrors.tuna.tsinghua.edu.cn/gnu/libc/glibc-2.28.tar.gz && tar -zxvf glibc-2.28.tar.gz && cd glibc-2.28 && mkdir build && cd build && ../configure --prefix=/usr --disable-profile --enable-add-ons --with-headers=/usr/include --with-binutils=/usr/bin
+
+
+### gcc 编译 缺少 not found glibcxx_3.4.21
+# 正常情况下, centos7安装了devtoolset-8会自动更新libstdc++.so.6软连接, 如果不行则:
+# 1.安装高版本gcc
+# 2.找到跟随高版本gcc的libstdc++.so.6.0.XX文件
+# 3.复制到/lib64/中
+# 4.更新软链接  mv /lib64/libstdc++.so.6 /lib64/libstdc++.so.6.bak && ln -s /lib64/libstdc++.so.6.0.XX /lib64/libstdc++.so.6
+
+### centos7 无法改变区域选项
+if [ ! -f "/etc/environment" ]; then echo '' > /etc/environment; fi && echo 'LANG="zh_CN.UTF-8"' >> /etc/environment && echo 'LC_ALL=' >> /etc/environment && source /etc/environment && if [ ! -f "/etc/sysconfig/i18n" ]; then echo '' > /etc/sysconfig/i18n; fi && echo 'LANG="zh_CN.UTF-8"' >> /etc/sysconfig/i18n && localedef -v -c -i zh_CN -f UTF-8 zh_CN.UTF-8

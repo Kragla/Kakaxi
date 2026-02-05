@@ -195,3 +195,17 @@ document.querySelector('button').onclick = () => {
 }
 
 <div class="spinner"></div>
+
+
+### ">"菜单右侧箭头图标 菜单展开时顺时针旋转90°(箭头变为向下)
+/* 右侧箭头图标 */
+.nav-link > .bi-chevron-right {
+    margin-left: auto;
+    transition: transform 0.3s ease; /* 添加旋转动画 */
+    vertical-align: central;
+}
+
+/* 当菜单展开时旋转箭头 */
+.nav-link[aria-expanded="true"] > .bi-chevron-right {
+    transform: rotate(90deg);
+}

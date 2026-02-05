@@ -1,0 +1,2 @@
+### 转换binlog日志
+PATH/mysqlbinlog.exe -d 数据库名 -vv --base64-output=decode-rows PATH/mysql-bin.000576 > PATH/resolved.txt

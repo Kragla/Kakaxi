@@ -1,1 +1,0 @@
-docker cp /www/wwwroot/solong.web/solong.form.web/index.html solong.form.web:/usr/share/nginx/html/index.html

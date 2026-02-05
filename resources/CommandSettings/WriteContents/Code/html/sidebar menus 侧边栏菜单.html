@@ -1,0 +1,43 @@
+<div style="position:relative;height:100vh;">
+    <div class="news-list" style="position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 350px; max-height: 80vh; overflow-y: auto; border: 1px solid #fff; border-radius: 10px; box-shadow: 20px; z-index: 99999; background: rgba(245, 245, 245, 0.5); backdrop-filter: blur(20rpx);padding-right:20px;">
+        <ul style="list-style:none; color: #555;">
+            <li style="padding:10px;border-bottom: 1px solid #ccc;font-size:14px;line-height:1.5;">
+                <div class="news-header" style="display: flex; justify-content: space-between; align-items: center; cursor: pointer; padding: 10px 0;">
+                    <span>329game</span>
+                    <span>
+                        <span>2025-07-27</span>
+                        <span class="icon" style="transition: transform .3s ease;display:inline-block;">▶</span>
+                    </span>
+                </div>
+                <div style="max-height:0;overflow:hidden;transition: max-height .2s ease;">
+                    <div style="color: #555;">329game</div>
+                </div>
+            </li>
+        </ul>
+    </div>
+</div>
+
+<script>
+    const liList = document.querySelectorAll('li');
+    if (liList.length > 0) {
+        liList[liList.length - 1].style.border = '0';
+    }
+
+    var newsHeaders = document.querySelectorAll('.news-header');
+    for (var i = 0; i < newsHeaders.length; i++) {
+        var header = newsHeaders[i];
+        header.addEventListener('click', function() {
+            const content = header.nextElementSibling;
+            const icon = header.querySelector('.icon');
+            const isOpen = content.style.maxHeight && content.style.maxHeight !== '0px';
+
+            if (isOpen) {
+                icon.style.transform = '';
+                content.style.maxHeight = '0px';
+            } else {
+                icon.style.transform = 'rotate(90deg)';
+                content.style.maxHeight = content.scrollHeight + 'px';
+            }
+        });
+    }
+</script>

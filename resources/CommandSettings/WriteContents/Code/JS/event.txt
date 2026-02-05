@@ -2,3 +2,10 @@
 window.addEventListener("resize", (event) => {
     console.log("窗口大小发生变化");
 });
+
+
+### 元素添加点击事件 stop... prevent
+ELE.onclick = e => {
+    e.stopPropagation();
+    e.preventDefault();
+}

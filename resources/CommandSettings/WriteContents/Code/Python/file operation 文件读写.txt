@@ -1,0 +1,75 @@
+### line by line 一行一行读取文件(读取大文件)
+with open(FILEPATH, 'r', encoding='utf-8') as file:
+    for line in file:
+        # 处理每行数据
+        print(line.strip())
+
+
+
+### line by line 一行一行读取文件写入另一个文件(复制大文件)
+from datetime import datetime
+
+t1 = datetime.now()
+
+with open('SOURCE_FILE_PATH', 'r', encoding='utf-8') as file:
+    # 打开新文件, 写入日志
+    with open('DESTINATION_FILE_PATH', 'w', encoding='utf-8') as new_file:
+        # 逐行读取文件
+        for line in file:
+            # 处理每行数据 如果line包含了'Start request'或者包含了'Request finished', 则写入文件
+            if 'Request starting' in line or 'Request finished' in line:
+                new_file.write(line)
+
+t2 = datetime.now()
+print(f'耗时: {(t2 - t1).total_seconds()} 秒')
+
+
+
+### 读取json文件
+with open(settings_file, 'r', encoding=ENCODING) as file:
+    data = json.loads(file.read())
+
+
+
+### 搜索大文件中包含指定关键字(支持正则)的行数
+import re
+import argparse
+def count_lines_with_keyword(file_path, keyword_pattern):
+    """
+    使用正则表达式统计文件中包含指定关键字的行数
+    :param file_path: 文件路径
+    :param keyword_pattern: 指定的关键字正则表达式
+    :return: 包含关键字的行数
+    """
+    try:
+        count = 0
+        pattern = re.compile(keyword_pattern)
+        with open(file_path, 'r', encoding='utf-8') as file:
+            for line in file:
+                if pattern.search(line):
+                    count += 1
+        return count
+    except FileNotFoundError:
+        print(f"文件未找到: {file_path}")
+        return 0
+    except Exception as e:
+        print(f"发生错误: {e}")
+        return 0
+
+def main():
+    # 创建 ArgumentParser 对象
+    parser = argparse.ArgumentParser(description="统计文件中包含指定关键字的行数")
+    # 添加文件路径参数
+    parser.add_argument('file_path', type=str, help="文件路径")
+    # 添加关键字参数
+    parser.add_argument('keyword', type=str, help="关键字")
+    # 解析命令行参数
+    args = parser.parse_args()
+
+    # 调用函数并打印结果
+    result = count_lines_with_keyword(args.file_path, args.keyword)
+    print(f"包含关键字 '{args.keyword}' 的行数: {result}")
+
+# 使用方式: pyhton {CURRENT_FILE}.py {要搜索的文件} {要搜索关键字,支持正则}
+if __name__ == "__main__":
+    main()

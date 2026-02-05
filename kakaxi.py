@@ -493,7 +493,8 @@ class Kakaxi(object):
             print()
         
         # 脚本中所有命令全部完成
-        messagebox.showinfo('success', '全部命令已执行完毕')
+        #messagebox.showinfo('success', '全部命令已执行完毕')
+        print('全部命令已执行完毕')
     
 
     def execute_cmd(self, cmd, script_file):
@@ -547,8 +548,12 @@ class Kakaxi(object):
                 pyautogui.hotkey(*args)
             elif cmd_name == "input":
                 # 输入
-                input_content = cmd.replace('input ', '', 1).strip()
+                input_content = cmd.replace('input ', '', 1).replace('>>> ', '', 1).strip()
                 self.write_content(input_content)
+            elif cmd_name == "typewrite":
+                # 输入
+                input_content = cmd.replace('typewrite ', '', 1).replace('>>> ', '', 1).strip()
+                pyautogui.typewrite(input_content, interval=0.01)
             elif cmd_name == "sleep":
                 # 等待
                 time.sleep(int(args[0]))

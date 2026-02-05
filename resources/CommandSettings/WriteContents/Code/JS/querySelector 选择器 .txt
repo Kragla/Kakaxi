@@ -18,6 +18,6 @@ document.querySelector('.eleClass').closest('.parentClass')
 querySelectorAll('input,select')
 
 
-### 前一个元素/相邻的前一个元素
+### Sibling 上一个/前一个元素/相邻的前一个元素
 targetEle.previousElementSibling
 

@@ -1,0 +1,36 @@
+### centos7安装MySQL8.0 - 1. 导入MySQL官方yum源
+sudo yum install -y wget
+wget https://dev.mysql.com/get/mysql80-community-release-el7-3.noarch.rpm
+sudo rpm -ivh mysql80-community-release-el7-3.noarch.rpm
+
+
+### centos7安装MySQL8.0 - 2. 确认仓库已启用
+yum repolist enabled | grep mysql
+
+
+### centos7安装MySQL8.0 - 3. 把 当前仓库的最新公钥 重新导入; 清除旧包; 安装 MySQL 8.0 服务器
+sudo rpm --import https://repo.mysql.com/RPM-GPG-KEY-mysql-2023; sudo yum remove mariadb\* mysql-community-client mysql-community-common mysql-community-libs 2>/dev/null; sudo yum install -y mysql-community-server
+
+### centos7安装MySQL8.0 - 4. 启动并设为开机自启
+sudo systemctl start mysqld
+sudo systemctl enable mysqld
+
+### centos7安装MySQL8.0 - 5. 查看初始密码 password
+sudo grep 'temporary password' /var/log/mysqld.log
+
+### centos7安装MySQL8.0 - 6. 使用MySQL客户端登录 login
+mysql -uroot -p          # 输入上一步的临时密码
+
+### centos7安装MySQL8.0 - 7. 修改密码 password
+ALTER USER 'root'@'localhost' IDENTIFIED BY 'YourNewStrongPass!';
+
+### centos7安装MySQL8.0 - 8. 创建用户
+CREATE USER 'admin'@'%' IDENTIFIED BY 'StrongPass!';
+
+
+### centos7安装MySQL8.0 - 9. 创建用户 - 授予全部权限(root权限)
+GRANT ALL PRIVILEGES ON *.* TO 'admin'@'%' WITH GRANT OPTION;
+
+
+### centos7安装MySQL8.0 - 10. 创建用户 - 刷新权限, 让权限立即生效
+FLUSH PRIVILEGES;

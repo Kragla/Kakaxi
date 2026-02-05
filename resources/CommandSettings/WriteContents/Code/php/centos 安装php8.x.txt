@@ -1,0 +1,22 @@
+### Remi - 卸载8.0
+sudo yum remove php-*8.0*remi*
+
+### Remi - 安装php8.3 - 1. 更新系统, 安装基础工具
+yum update -y; yum install -y epel-release yum-utils;
+
+### Remi - 安装php8.3 - 2. 导入 Remi 源
+rpm -Uvh https://rpms.remirepo.net/enterprise/remi-release-7.rpm
+
+### Remi - 安装php8.3 - 3. 关闭旧 PHP 模块，启用 8.3 模块(8.0, 8.1, 8.2换成php80, php81, php82即可)
+yum-config-manager --disable 'remi-php*'; yum-config-manager --enable remi-php83
+
+### Remi - 安装php8.3 - 4. 安装 PHP 8.3 及常用扩展
+yum install -y php php-cli php-common php-fpm php-mysqlnd php-gd php-curl php-mbstring php-xml php-json php-zip php-intl php-opcache php-pdo php-openssl
+
+### Remi - 安装php8.3 - 5. 启动php-fpm(php-cgi 9000)
+systemctl start php-fpm.service
+
+### Remi - 安装php8.3 - 6. 站点目录所属给apach, 因为PHP-FPM 工作进程以 apache:apache 身份运行(grep -E '^user|^group' /etc/php-fpm.d/www.conf)
+cd /var/www/YOUR_APP_DIR
+chown -R apache:apache .
+chmod -R 775 storage bootstrap/cache

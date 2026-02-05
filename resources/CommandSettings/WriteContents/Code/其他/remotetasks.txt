@@ -1,0 +1,6 @@
+### FileHelper FileOperation 文件操作 添加/创建文件
+三井 XX标题
+TargetFilePattern: 文件名.extension
+LinePattern:
+Value: ...
+OperationType: Create

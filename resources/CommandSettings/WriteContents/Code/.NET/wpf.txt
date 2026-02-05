@@ -1,0 +1,124 @@
+### DataTrigger 数据变化触发动画 - 区域背景透明度变化
+<ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary>
+        <ResourceDictionary>
+            <!-- 1. 定义动画, x:Key为TriggerAnimation -->
+            <Storyboard x:Key="TriggerAnimation">
+                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0.5" Duration="0:0:0.2" AutoReverse="True" />
+            </Storyboard>
+        </ResourceDictionary>
+    </ResourceDictionary.MergedDictionaries>
+</ResourceDictionary>
+
+<!-- 2. 定义一个用于显示动画的元素 -->
+<Border Name="AnimatedRectangle"
+   Width="100"
+   Height="100"
+   Background="Blue"
+   HorizontalAlignment="Center"
+   VerticalAlignment="Center">
+    <Border.Style>
+        <!-- 2.1 在样式中使用 DataTrigger -->
+        <Style TargetType="Border">
+            <Style.Triggers>
+                <!-- 2.2 DataTrigger 绑定到 ViewModel 的 IsTriggered 属性 -->
+                <DataTrigger Binding="{Binding IsTriggered}" Value="True">
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard Storyboard="{StaticResource TriggerAnimation}" />
+                    </DataTrigger.EnterActions>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Border.Style>
+</Border>
+
+<!-- 3. 在 ViewModel 中定义 IsTriggered 属性 -->
+private bool _isTriggered = false;
+public bool IsTriggered
+{
+    get => _isTriggered;
+    set
+    {
+        if (_isTriggered != value)
+        {
+            _isTriggered = value;
+            DoNotify();
+        }
+    }
+}
+
+<!-- 4. 添加切换值的checkbox(触发动画) -->
+<CheckBox Content="触发动画" IsChecked="{Binding IsTriggered, Mode=TwoWay}" HorizontalAlignment="Center" />
+
+
+### DataTrigger 数据变化触发动画 - 抽屉动画
+<!-- 1. 定义动画资源 -->
+<!-- 定义抽屉打开动画 -->
+<Storyboard x:Key="OpenDrawerAnimation">
+    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+        From="300" To="0" 
+        Duration="0:0:0.3"
+        AccelerationRatio="0.3"
+        DecelerationRatio="0.3"/>
+</Storyboard>
+
+<!-- 定义抽屉关闭动画 -->
+<Storyboard x:Key="CloseDrawerAnimation">
+    <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.X)"
+        From="0" To="300" 
+        Duration="0:0:0.2"/>
+</Storyboard>
+
+<!-- 2. 定义一个用于显示动画的元素 -->
+<Border Name="DrawerPanel" 
+        Width="300" 
+        Height="400" 
+        Background="#FF2196F3"
+        HorizontalAlignment="Right"
+        VerticalAlignment="Stretch">
+
+    <!-- 设置初始位置在右侧屏幕外 -->
+    <Border.RenderTransform>
+        <TranslateTransform X="300"/>
+    </Border.RenderTransform>
+
+    <!-- 抽屉内容 -->
+    <StackPanel Margin="20">
+        <TextBlock Text="抽屉标题" FontSize="18" FontWeight="Bold" Margin="0 0 0 20"/>
+    </StackPanel>
+    
+    <!-- ******** 对象中添加Style, 并使用DataTrigger定义动画触发时机 ******** -->
+    <Border.Style>
+        <Style TargetType="Border">
+            <Style.Triggers>
+                <!-- 当 IsDrawerOpen 为 true 时触发打开动画 -->
+                <DataTrigger Binding="{Binding IsDrawerOpen}" Value="True">
+                    <DataTrigger.EnterActions>
+                        <BeginStoryboard Storyboard="{StaticResource OpenDrawerAnimation}"/>
+                    </DataTrigger.EnterActions>
+                    <DataTrigger.ExitActions>
+                        <BeginStoryboard Storyboard="{StaticResource CloseDrawerAnimation}"/>
+                    </DataTrigger.ExitActions>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </Border.Style>
+</Border>
+
+<!-- 3. 在 ViewModel 中定义 IsDrawerOpen 属性 -->
+private bool _isDrawerOpen = false;
+public bool IsDrawerOpen
+{
+    get => _isDrawerOpen;
+    set
+    {
+        if (_isDrawerOpen != value)
+        {
+            _isDrawerOpen = value;
+            DoNotify();
+        }
+    }
+}
+
+<!-- 4. 添加切换值的checkbox(触发动画) -->
+<CheckBox Content="触发动画" IsChecked="{Binding IsDrawerOpen, Mode=TwoWay}" HorizontalAlignment="Center" />

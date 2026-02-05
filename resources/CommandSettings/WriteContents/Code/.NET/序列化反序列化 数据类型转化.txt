@@ -1,0 +1,112 @@
+#### NewtonSoft - 动态获取属性 - $target.Items[0].Name
+// "$target.Users[1].Name"
+	//var target = new Department{
+	//	Id = 1,
+	//	Name = "研发部门",
+	//    Users = new List<UserInfo> {
+	//		new UserInfo { Id = 1, Name = "张三", Age = 22, Birthday = new DateTime(2022, 07, 22) },
+	//		new UserInfo { Id = 2, Name = "里斯", Age = 23, Birthday = new DateTime(2021, 07, 22) },
+	//		new UserInfo { Id = 3, Name = "王五", Age = 24, Birthday = new DateTime(2020, 07, 22) },
+	//	}
+	//};
+	
+	var target = new List<Department> {
+		new Department{
+				Id = 1,
+				Name = "研发部门",
+				Users = new List<UserInfo> {
+					new UserInfo { Id = 1, Name = "张三", Age = 22, Birthday = new DateTime(2022, 07, 22) },
+					new UserInfo { Id = 2, Name = "里斯", Age = 23, Birthday = new DateTime(2021, 07, 22) },
+					new UserInfo { Id = 3, Name = "王五", Age = 24, Birthday = new DateTime(2020, 07, 22) },
+			}
+		}
+	};
+	// 要解析的动态表达式
+	string targetPropName = "$target[0].Users[1].Name";
+	
+
+	
+	IEnumerable<JProperty> targetProps = null;
+	JProperty updatingProp = null;
+	
+	var datasourceMatch = Regex.Match(targetPropName, @"(?<datasource>\$target)(\[(?<index>\d+)\]){0,1}");
+	string datasourceId = datasourceMatch.Groups["datasource"].Value;
+	string datasourceIndex = datasourceMatch.Groups["index"].Value;
+	
+	if (JToken.FromObject(target).Type == JTokenType.Array && string.IsNullOrWhiteSpace(datasourceIndex))
+	{
+		datasourceIndex = "0";
+	}
+	if (!string.IsNullOrWhiteSpace(datasourceIndex))
+	{
+		targetProps = (JArray.FromObject(target)[Convert.ToInt32(datasourceIndex)] as JObject)?.Properties();
+	}
+	else
+	{
+		targetProps = JObject.FromObject(target).Properties();
+	}
+	targetPropName = targetPropName.Replace(datasourceMatch.Value, "").Trim('.');
+
+	var propStatementParts = targetPropName.Split('.');
+	if (propStatementParts.Length > 1)
+	{
+		var targetToken = JToken.FromObject(target);
+		JToken lastPropValue = null;
+		foreach (var childPropStatementPart in propStatementParts)
+		{
+			if (lastPropValue is not null)
+			{
+				targetProps = (lastPropValue as JObject).Properties();
+			}
+			var match = Regex.Match(childPropStatementPart, @"(?<propName>\w+)(\[(?<propChildrenIndex>\d+)\]){0,1}");
+			var propName = match.Groups["propName"].Value;
+			var propChildrenIndex = match.Groups["propChildrenIndex"].Value;
+			
+			updatingProp = targetProps.FirstOrDefault(x => x.Name.ToLower() == propName.ToLower());
+			if (updatingProp is null)
+			{
+				throw new Exception($"没有找到{propName}");
+			}
+			lastPropValue = updatingProp.Value;
+			if (int.TryParse(propChildrenIndex, out int index))
+			{
+				lastPropValue = (updatingProp.Value as JArray)[index];
+			}
+		}
+	}
+	
+	updatingProp ??= targetProps.FirstOrDefault(p => p.Name.ToLower() == targetPropName);
+	Console.WriteLine(updatingProp.Value);
+
+
+### NewtonSoft json序列化反序列化含父子集数据报错(自引用循环)
+JsonConvert.SerializeObject(jsonString, new JsonSerializerSettings { ReferenceLoopHandling = ReferenceLoopHandling.Ignore });
+
+
+### NewtonSoft json序列化首字母小写(CamelCase)
+JsonConvert.SerializeObject({OBJECT_INSTANCE}, new JsonSerializerSettings() { ContractResolver = new CamelCasePropertyNamesContractResolver() });
+
+
+### ExpandoObject动态构建对象(转字典IDictionary再动态添加属性)
+object dataModel = new ExpandoObject();
+((IDictionary<string, object>)dataModel)["Name"] = "zhangsan";
+Console.WriteLine(dataModel.Name); // zhangsan
+
+
+### 类型转换 - 对象转字典 - 反射
+{OBJECT}.GetType().GetProperties().ToDictionary(p => p.Name, p => p.GetValue(context)!)
+
+
+### dynamic对象如何创建和使用(ExpandoObject)
+// 1. 声明为dynamic类型的变量, 可以把任何类型的值赋值给它; 我们选择ExpandoObject对象实例
+var a = new ExpandoObject();
+// 2. 因为它可以像字典一样操作属性(通过字符串动态添加属性, 给属性赋值)
+a.TryAdd("age", 24);
+dynamic d = a;
+// 3. 给了dynamic类型后, 可以直接".属性"的形式动态添加属性
+d.name = "ZHANGSAN";
+
+Console.WriteLine(d.name);
+Console.WriteLine(d.age);
+// 4. 可以直接转换为字典
+(d as IDictionary<string, object>).Dump();

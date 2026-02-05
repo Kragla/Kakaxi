@@ -1,1 +1,0 @@
-data-table-id="${tableId}" data-content="&quot;{{id}}&quot;" data-execute-url="/XController/XAction" data-method="POST" onclick="execute(this)"

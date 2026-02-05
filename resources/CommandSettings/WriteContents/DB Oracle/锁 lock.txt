@@ -1,0 +1,14 @@
+### 查询被锁对象的详细信息
+SELECT sess.sid, sess.serial#, lo.oracle_username, lo.os_user_name, ao.object_name, lo.locked_mode
+FROM v$locked_object lo, dba_objects ao, v$session sess
+WHERE ao.object_id = lo.object_id AND lo.session_id = sess.sid;
+
+
+### 导致锁表的SQL语句
+SELECT l.session_id sid, s.serial#, l.locked_mode, l.oracle_username, s.user#, l.os_user_name, s.machine, s.terminal, a.sql_text, a.action
+FROM v$sqlarea a, v$session s, v$locked_object l
+WHERE l.session_id = s.sid AND s.prev_sql_addr = a.address
+ORDER BY sid, s.serial#;
+
+### 解除锁表
+ALTER SYSTEM KILL SESSION '会话ID, 序列号';

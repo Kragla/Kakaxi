@@ -1,0 +1,77 @@
+### Init 初始化 1. 控制台项目使用
+var serviceCollection = new ServiceCollection();
+
+// 配置IConfiguration, 因为需要将它添加到DI容器中, 并且其他服务也有可能会用到它(比如EF)
+var _configuration = new ConfigurationBuilder()
+    .SetBasePath(Directory.GetCurrentDirectory())
+    .AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
+    .AddUserSecrets<Program>(true, true)
+    .Build();
+
+services.AddSingleton<IConfiguration>(_configuration);
+
+
+### BackgroundService中注入其他服务(通过IserviceScopeFactory)
+public class CUSTOMECLASS : BackgroundService
+{
+    private readonly IServiceScopeFactory _serviceScopeFactory;
+    public CUSTOMECLASS(IServiceScopeFactory serviceScopeFactory)
+    {
+        _serviceScopeFactory = serviceScopeFactory;
+    }
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _ = DO_SOMTETHING_FOREVER();
+    }
+
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        Console.WriteLine("stop...");
+        return base.StopAsync(cancellationToken);
+    }
+
+    async Task DO_SOMTETHING_FOREVER()
+    {
+        // 防止其他服务还没有完全注册到DI容器中
+        await Task.Delay(TimeSpan.FromSeconds(5));
+        while (true)
+        {
+            try
+            {
+                // scope放到while循环里面, 每次循环完成释放scope(以及scope内产生的对象), 否则scope中的大对象可能很长时间不释放(内存泄漏)
+                // 使用using的地方, 也许都需要考虑缩小其范围
+                using var scope = _serviceScopeFactory.CreateScope();
+                var service = ServiceProviderServiceExtensions.GetRequiredService<SRVICE_YOU_NEED>(scope.ServiceProvider);
+                // TODO: your business..
+                
+            }
+            catch (Exception e)
+            {
+                Console.WriteLine(e);
+            }
+            await Task.Delay(TimeSpan.FromSeconds(10), CancellationToken.None);
+        }
+    }
+}
+
+### 多语言设置 CultureInfo (默认zh-CN, 前端设置Cookie .AspNetCore.Culture值为c=en|uic=en, System.Globalization.CultureInfo.CurrentCulture值即可被设置为英文环境)
+1.StartUp.ConfigureServices():
+services.Configure<RequestLocalizationOptions>(options =>
+{
+    var supportedCultures = new[]
+    {
+        new CultureInfo("zh-CN"),
+        new CultureInfo("en")
+    };
+    options.DefaultRequestCulture = new Microsoft.AspNetCore.Localization.RequestCulture("zh-CN");
+    options.SupportedCultures = supportedCultures;
+    options.SupportedUICultures = supportedCultures;
+});
+
+2.StartUp.Configure:
+var options = app.ApplicationServices.GetService<IOptions<RequestLocalizationOptions>>();
+app.UseRequestLocalization(options.Value);
+
+
+### StartUp.Configure中获取服务(Service) IApplicationBuilder获取IServiceProvider(app.ApplicationServices)
+var xxService = app.ApplicationServices.GetService<xx>();

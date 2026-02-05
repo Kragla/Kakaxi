@@ -1,3 +1,0 @@
-string mediaType = "application/x-www-form-urlencoded";
-string bodyContent = "id=1&name=zhangsan";
-HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);

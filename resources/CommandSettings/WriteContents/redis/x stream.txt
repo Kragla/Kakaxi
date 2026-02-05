@@ -1,0 +1,17 @@
+### 1. 初始化
+XADD OrgCacheStream * init app
+
+### 2. 给TestStream创建新的消费者组Group1
+XGROUP CREATE TestStream Group1 $
+
+### 3. 读取消息
+XREADGROUP GROUP Group1 Consumer1 COUNT 1 STREAMS TestStream
+
+### 4. 队列 查看长度
+XLEN userlist
+
+### 5. 队列 添加(发布)
+XADD userlist * name 张三 age 24
+
+### 6. 队列 读取队列数据(订阅)
+XREAD COUNT 2 STREAMS userlist 0-0

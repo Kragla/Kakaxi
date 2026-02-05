@@ -33,6 +33,58 @@ using MySql.Data.MySqlClient;
 using Dapper;
 
 var a = WebApplication.Create();
+a.UseWebSockets();
+
+a.Map("/ws", async context =>
+{
+    if (context.WebSockets.IsWebSocketRequest)
+    {
+        var ws = await context.WebSockets.AcceptWebSocketAsync();
+        var clientId = Guid.NewGuid().ToString();
+        
+        // 添加新客户端
+        clients[clientId] = ws;
+        Console.WriteLine($"客户端已连接: {clientId}");
+
+        // 发送自己的ID给客户端
+        await SendMessage(ws, new { type = "setClientId", clientId });
+
+        try
+        {
+            var buffer = new byte[1024 * 4];
+            while (ws.State == WebSocketState.Open)
+            {
+                var result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), CancellationToken.None);
+                if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed by client", CancellationToken.None);
+                    break;
+                }
+
+                var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                Console.WriteLine($"收到消息: {message}");
+
+                // 解析并转发信令消息
+                var signal = JsonConvert.DeserializeObject<SignalMessage>(message);
+                if (signal?.TargetClientId != null && clients.TryGetValue(signal.TargetClientId, out var targetWs))
+                {
+                    await SendMessage(targetWs, new { type = "signal", senderId = clientId, data = signal.Data });
+                }
+            }
+        }
+        finally
+        {
+            clients.Remove(clientId);
+            ws.Dispose();
+        }
+    }
+    else
+    {
+        context.Response.StatusCode = 400;
+        await context.Response.WriteAsync("Requires WebSocket connection");
+    }
+});
+
 a.MapGet("/", () => "Hello World!");
 a.MapGet("/user/{id}", async (int id) => {
     using var connection = new MySqlConnection("server=localhost;user=root2;password=123456;database=chat");

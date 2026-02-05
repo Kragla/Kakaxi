@@ -1,0 +1,37 @@
+### .net microfost 微软 aspnet core 授权
+https://learn.microsoft.com/zh-cn/aspnet/core/security/authorization/iauthorizationpolicyprovider?view=aspnetcore-8.0
+
+### .net microfost 微软 EFCore
+https://learn.microsoft.com/zh-cn/ef/core/managing-schemas/migrations/operations
+
+
+
+### wechat weixin 微信公众号 - 测试号登录
+https://mp.weixin.qq.com/debug/cgi-bin/sandbox?t=sandbox/login
+
+### 微信公众号 - 发送模板消息
+https://developers.weixin.qq.com/doc/offiaccount/Message_Management/Template_Message_Interface.html#%E5%8F%91%E9%80%81%E6%A8%A1%E6%9D%BF%E6%B6%88%E6%81%AF
+
+### 微信 wechat weixin - 小程序
+https://developers.weixin.qq.com/miniprogram/dev/framework/
+
+
+
+### alipay 支付宝 apiDebug API在线调试
+https://open.alipay.com/api/apiDebug
+
+### alipay 支付宝 apiDebug 工具 沙箱环境
+https://open.alipay.com/develop/sandbox/app
+
+### alipay 支付宝 apiDebug 异步通知失败原因
+https://opensupport.alipay.com/support/diagnostic-tools/0d278b63-aaa5-4aa3-adec-5f08adf29986
+
+### dingtalk 即时通讯IM - 发送工作通知
+https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages
+
+### w3schools bootstrap5 navs
+https://www.w3schools.com/bootstrap5/bootstrap_navs.php
+
+
+### baidu 百度地图开放平台 天气查询
+https://lbsyun.baidu.com/faq/api?title=webapi/weather/base

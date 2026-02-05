@@ -1,0 +1,36 @@
+### Headers 获取浏览器类型
+var userAgent = n.Request.Headers["User-Agent"].ToString().ToLower();
+if (userAgent.Contains("dingtalk"))
+{
+    n.ProtocolMessage.AcrValues = "idp:DingTalk";
+}
+if (n.HttpContext.Session.Get("sso_login_user") != null)
+{
+    n.ProtocolMessage.AcrValues = "idp:Weixin"; //此处设置默认的第三方登录类型
+}
+n.ProtocolMessage.AcrValues = "idp:DingTalk";
+
+
+### Ip Client Ip 获取客户端Ip地址
+StringBuilder ipInfoBuilder = new();
+string? directIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+if (!string.IsNullOrWhiteSpace(directIp))
+{
+    ipInfoBuilder.AppendLine($"Direct Ip: {directIp}");
+}
+if (Request.Headers.TryGetValue(HeaderConstants.RealIp, out Microsoft.Extensions.Primitives.StringValues value))
+{
+    ipInfoBuilder.AppendLine($"{HeaderConstants.RealIp}：{value}");
+}
+if (Request.Headers.TryGetValue(HeaderConstants.ForwardedFor, out Microsoft.Extensions.Primitives.StringValues forwardFor))
+{
+    ipInfoBuilder.AppendLine($"{HeaderConstants.ForwardedFor}：{forwardFor}");
+}
+return Content(ipInfoBuilder.ToString());
+
+
+### 获取参数 - RouteValues(controller 控制器)
+context.Request.RouteValues["controller"]
+
+### 获取参数 - RouteValues(action 方法)
+context.Request.RouteValues["action"]

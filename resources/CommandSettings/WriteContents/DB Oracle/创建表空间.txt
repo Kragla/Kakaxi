@@ -1,0 +1,5 @@
+### Oracle  然后创建用户`YOUR_DB_NAME`并指定表空间为YOUR_DB_NAME
+create tablespace "YOUR_DB_NAME" datafile '/dm/data/DMDB/YOUR_DB_NAME.DBF' size 144 autoextend on maxsize 67108863 CACHE = NORMAL;`
+
+### Dm 达梦(centos) 然后创建用户`YOUR_DB_NAME`并指定表空间为`YOUR_DB_NAME
+create tablespace "YOUR_DB_NAME" datafile '/home/dmdba/dmdbms/data/DMDB/YOUR_DB_NAME.DBF' size 144 autoextend on maxsize 67108863 CACHE = NORMAL;

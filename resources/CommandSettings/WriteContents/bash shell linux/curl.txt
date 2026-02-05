@@ -1,0 +1,6 @@
+### POST请求 - 无参数
+curl 'http://localhost:8080/api/...' -X 'POST' -H 'accept: application/json'
+
+
+### POST请求 - body比较大, 从文件读取参数 防止参数列表过长
+cat parameters.json | curl 'https://Xxx/api/xxx/xxx' -H 'Content-Type: application/json' -H 'Authorization: Bearer F9EEE535205EC2D996F43BEC317870F22A362191C1338EE34D15829BABC9EBAB' -d @-

@@ -1,0 +1,27 @@
+app
+   ...
+   .UseFileServer(new FileServerOptions
+   {
+       FileProvider = new PhysicalFileProvider(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot")),
+       StaticFileOptions = {
+           ContentTypeProvider = provider,
+           OnPrepareResponse = ctx =>
+           {
+               // 如果地址栏参数包含download=1,那么修改响应头Content-Disposition值为"attachment; filename*=UTF-8''{FILE_NAME}"
+               if (ctx.Context.Request.Path.HasValue && ctx.Context.Request.Path.Value.Contains("attachments", StringComparison.OrdinalIgnoreCase)
+                && ctx.Context.Request.QueryString.HasValue && ctx.Context.Request.QueryString.Value.Contains("download=1", StringComparison.OrdinalIgnoreCase))
+               {
+                   string filename = ctx.Context.Request.Path.Value[(ctx.Context.Request.Path.Value.LastIndexOf('/') + 1)..];
+                   if (ctx.Context.Request.Query.ContainsKey("rename"))
+                   {
+                       var rename = ctx.Context.Request.Query["rename"].ToString();
+                       if (!string.IsNullOrWhiteSpace(rename))
+                       {
+                           filename = rename;
+                       }
+                   }
+                   ctx.Context.Response.Headers["Content-Disposition"] = $"attachment; filename*=UTF-8''{Uri.EscapeDataString(filename)}";
+               }
+           }
+       },
+   });

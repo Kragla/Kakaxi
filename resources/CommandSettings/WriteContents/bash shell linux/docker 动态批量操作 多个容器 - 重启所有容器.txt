@@ -1,2 +1,0 @@
-# -q只获取容器id
-docker restart $(docker ps -q)

@@ -1,5 +1,10 @@
+### nginx配置强制从http跳转https - return 301
 server {
  listen 80;
  server_name cloud.tencent.com;    #填写您的证书绑定的域名，例如：cloud.tencent.com
  return 301 https://$host$request_uri;  	 #将http的域名请求转成https
 }
+
+
+### nginx配置强制从http跳转https - proxy_redirect
+proxy_redirect  http:// https://; 

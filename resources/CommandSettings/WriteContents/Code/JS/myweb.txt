@@ -39,7 +39,8 @@ const exeParams = {
     'dataTableId': tableId,
     'dataContent': `{"id": 1, "name": "张三"}`,
     'dataExecuteUrl': '/api/CONTROLLER/ACTION',
-    'dataMethod': 'POST'
+    'dataMethod': 'POST',
+    'trigger': LOADING_BUTTON
 };
 await execute(exeParams, callback, false);
 
@@ -71,15 +72,88 @@ httpRequestDataAsync("/Home/Xxx", document.querySelector('form')).then(records =
     }
 });
 
-### snippets* fetchData 获取数据 dataFilter过滤参数和finallyAction回调函数版本
-const dataFilter = null;
-const renderElementId = 'my-table';
-const finallyAction = null;
-const response = await fetchData(`/Home/GetTableInfo`, 'POST', dataFilter, renderElementId, finallyAction);
-if (response) {
-    if (response.code === 1) {
-        // 渲染表格或者其他处理数据的逻辑
-    } else {
-        showErrorBox(response.errMsg);
+### snippets* httpRequestPagedDataAsync 获取分页数据
+const response = await httpRequestPagedDataAsync(
+    "{接口地址}", "POST", 1, 999,
+    // 字段条件添加到filterItems中:{fieldName: 'id', compareType: 'in', value: idArr}; idArr每个id为整数则需要使用整型数组的方式[1,2,3], id为字符串则直接传'1,2,3'即可
+    { filterItems: [], keywords: { fields:[], value:'' } }, // 过滤
+    [{ fieldName: 'createTime', isAsc: false }], // 排序
+    null, // renderElementId
+    () => {} // finalAction
+)
+// response.data是分页数据, 包含分页信息(总记录数count, 当前分页数据也是data等)
+const pagedData = response.data.data;
+
+### th fields settings 字段设置 字段支持关键字搜索
+, searchedByKeywords: true
+
+
+### th fields settings 字段设置 字段多行编辑 字段表单中使用textarea组件
+multiLines: true
+
+
+### datatable中的数据 当前数据
+tables['dataTable'].renderedData
+
+
+### modal 点击按钮触发js动态生成模态框
+async function showPannel(trigger) {
+    // trigger为datatable中的某行数据对应的某个操作按钮, 点击此按钮触发此modal创建并显示
+    const recordId = trigger.getAttribute('data-id')
+    const div = document.createElement('div')
+    div.classList.add("modal")
+    div.classList.add("fade")
+    div.id = "business-modal"
+    div.tabIndex = -1
+    div.setAttribute('aria-labelledby', 'business-modal-title')
+    // 获取当前行数据
+    let recordIndex = tables['dataTable'].renderedData.findIndex(x => x[idFieldName] == recordId);
+    let record = tables['dataTable'].renderedData[recordIndex];
+
+    // TODO: 构建{表单内容}
+
+    div.innerHTML = `<div class="modal-dialog modal-lg">
+    <div class="modal-content">
+        <div class="modal-header">
+        <h1 class="modal-title fs-5" id="modal-title">${record.title}</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body" style="font-size:14px;">
+        ${表单内容}
+        </div>
+        <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">关闭</button>
+        <button type="button" class="btn btn-primary btn-sm run-btn" data-id="${recordId}">开始运行</button>
+        </div>
+    </div>
+    </div>`
+    // 生成的modal追加到body
+    document.body.append(div)
+    // 为modal中的按钮添加点击事件
+    const runBtn = document.querySelector('.run-btn')
+    runBtn.onclick = () => {
+        run(runBtn)
     }
+    // 创建并显示modal实例
+    const m = new bootstrap.Modal(div, {
+        backdrop: 'static',
+        keyboard: false
+    })
+    m.show()
+}
+
+
+### command http request 发送http请求命令 压力测试
+{
+    "ThreadVarsFile": "users.txt",
+    "Requests": [
+        [
+            {
+                "Url":"${host}/api/Xxx",
+                "Method":"POST",
+                "ContentType": "application/x-www-form-urlencoded",
+                "Body": "parameter1=value1&parameter2=value2"
+            }
+        ]
+    ]
 }

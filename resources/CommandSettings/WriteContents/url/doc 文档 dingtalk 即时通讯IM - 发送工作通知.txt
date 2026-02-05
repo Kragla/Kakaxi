@@ -1,1 +1,0 @@
-https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages

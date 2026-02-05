@@ -1,0 +1,468 @@
+### idoc identityserver4 token 获取token - client_credentials
+using HttpClient client = new();
+string mediaType = "application/x-www-form-urlencoded";
+string bodyContent = "client_id=Xxx80A&client_secret=&grant_type=client_credentials";
+HttpContent parameters = new StringContent(bodyContent, Encoding.UTF8, mediaType);
+var response = await client.PostAsync("https://authserver.dev/connect/token", parameters);
+var tokenInfo = await response.Content.ReadAsStringAsync();
+tokenInfo.Dump();
+
+
+### idoc identityserver4 token 校验token 查询token Scops Expire等详情
+var accessToken = context.HttpContext.GetTokenAsync("access_token").GetAwaiter().GetResult();
+string identityServerBaseUrl = _configuration.GetValue<string>("Swagger:IdentityServerBaseUrl");
+string apiName = _configuration.GetValue<string>("Swagger:OidcApiName");
+string apiSecret = _configuration.GetValue<string>("Swagger:ApiSecret");
+var disco = _httpClient.GetDiscoveryDocumentAsync(identityServerBaseUrl).GetAwaiter().GetResult();
+// /connect/introspect
+var result = _httpClient.IntrospectTokenAsync(new TokenIntrospectionRequest
+{
+    Address = disco.IntrospectionEndpoint,
+     // this is your APi Resource name
+    ClientId = apiName,
+    // this is your APi resource secret
+    ClientSecret = apiSecret,
+    Token = accessToken
+}).GetAwaiter().GetResult();
+
+if (result.IsError || !result.IsActive)
+{
+    context.Result = new ForbidResult();
+    Console.WriteLine($"token校验失败: IsActive:\"{result.IsActive}\"; Error:\"{result.Error}\"");
+    return;
+}
+
+
+### identityserver4 鉴权 AddAuthentication Cookie方案 oidc方案协议 + Bearer token方案 对接IdentityServer
+public static void AddAuthenticationService(this IServiceCollection services, IConfiguration configuration)
+{
+    string identityServerBaseUrl = configuration["IdentityServerConfiguration:Authority"] ?? throw new Exception("Authority不能为空");
+    string clientId = configuration["IdentityServerConfiguration:ClientId"] ?? throw new Exception("client id不能为空");
+    string clientSecret = configuration["IdentityServerConfiguration:ClientSecret"] ?? throw new Exception("client secret不能为空");
+    string oidcResponseType = configuration["IdentityServerConfiguration:OidcResponseType"] ?? throw new Exception("oidc response type不能为空");
+    string apiName = configuration["IdentityServerConfiguration:ApiName"] ?? throw new Exception("api name不能为空");
+    string apiSecret = configuration["IdentityServerConfiguration:ApiSecret"] ?? throw new Exception("api secret不能为空");
+    bool requireHttpsMetadata = configuration.GetValue<bool>("IdentityServerConfiguration:RequireHttpsMetadata");
+    List<string> scopes = [];
+    configuration.GetSection("IdentityServerConfiguration:Scopes").Bind(scopes);
+
+    JwtSecurityTokenHandler.DefaultInboundClaimTypeMap.Clear();
+
+    // 1.添加cookie身份认证方案;
+    // 2.AddOpenIdConnect: oidc远程认证方案(基于cookie的对接IdentityServer4认证中心进行登录);
+    // 3.AddIdentityServerAuthentication: IdentityServer4认证中心的API认证方案(Bearer token身份认证)
+    // 4.控制器中使用[Authorize(AuthenticationSchemes = "Bearer,Cookies")]特性进行授权验证, 优先使用Bearer token进行验证, 如果没有Bearer token则使用Cookies进行验证
+    services.AddAuthentication(options =>
+    {
+        //默认验证方案
+        options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        //默认token验证失败后的确认验证结果方案
+        options.DefaultChallengeScheme = "oidc";
+
+        options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultForbidScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultSignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        options.DefaultSignOutScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+    })
+    .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme,
+        options =>
+        {
+            options.Cookie.Name = "RemoteTasksCookies";
+            options.Cookie.SameSite = (SameSiteMode)(-1);
+            options.ExpireTimeSpan = TimeSpan.FromMinutes(60);
+            //options.TicketDataFormat = new TicketDataFormat(new CookieTicketDataFormat());
+            //options.TicketDataFormat = new TicketDataFormat(new CustomCookieDataProtector());
+        })
+    .AddOpenIdConnect("oidc", options =>
+    {
+        //指定远程认证方案的本地登录处理方案
+        options.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        //远程认证地址
+        options.Authority = identityServerBaseUrl;
+        //Https强制要求标识
+        options.RequireHttpsMetadata = requireHttpsMetadata;
+        //客户端ID（支持隐藏模式和授权码模式，密码模式和客户端模式不需要用户登录）
+        options.ClientId = clientId;
+        options.ClientSecret = clientSecret;
+        options.ResponseType = oidcResponseType;
+        options.MapInboundClaims = false;
+        options.Scope.Clear();
+        foreach (var scope in scopes)
+        {
+            options.Scope.Add(scope);
+        }
+        //options.ClaimActions.MapAll(); // 用户信息全部属性添加至Claims中
+
+        //令牌保存标识
+        options.SaveTokens = true;
+
+        options.GetClaimsFromUserInfoEndpoint = true;
+
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            NameClaimType = JwtClaimTypes.Name,
+            RoleClaimType = JwtClaimTypes.Role,
+        };
+
+        options.Events = new OpenIdConnectEvents
+        {
+            OnTokenResponseReceived = n => OnTokenResponseReceived(n),
+            OnUserInformationReceived = n => OnUserInformationReceived(n),
+            OnMessageReceived = OnMessageReceived,
+            OnRedirectToIdentityProvider = n => OnRedirectToIdentityProvider(n)
+        };
+        options.CallbackPath = "/signin-oidc";
+    })
+    .AddIdentityServerAuthentication(options =>
+    {
+        options.Authority = identityServerBaseUrl;
+        // 即api resource (获取token时参数scope关联的api resource)
+        options.ApiName = apiName;
+        // 即api resource secret
+        options.ApiSecret = apiSecret;
+        options.RequireHttpsMetadata = requireHttpsMetadata;
+        options.JwtBearerEvents.OnTokenValidated = async context =>
+        {
+            var claimsIdentity = context.Principal?.Identity as ClaimsIdentity; // 即控制器的属性User的属性Identity
+
+            if (claimsIdentity is not null)
+            {
+                // 将 nameidentifier 改为 sub
+                var nameIdentifierClaim = claimsIdentity.FindFirst(ClaimTypes.NameIdentifier);
+                if (nameIdentifierClaim != null)
+                {
+                    claimsIdentity.RemoveClaim(nameIdentifierClaim);
+                    claimsIdentity.AddClaim(new Claim("sub", nameIdentifierClaim.Value));
+                }
+
+                // 添加 role 声明, 某些授权的Policy是根据role判断的
+                var roleClaims = claimsIdentity.FindAll(ClaimTypes.Role).ToList();
+                foreach (var roleClaim in roleClaims)
+                {
+                    claimsIdentity.AddClaim(new Claim(JwtClaimTypes.Role, roleClaim.Value));
+                }
+            }
+
+            await Task.CompletedTask;
+        };
+
+        //options.EnableCaching = true;
+        //options.CacheDuration = TimeSpan.FromMinutes(3);
+        //options.SupportedTokens = SupportedTokens.Both;
+    });
+}
+
+
+        private static Task OnRedirectToIdentityProvider(RedirectContext redirectContext)
+        {
+            if (redirectContext.Request.Headers.XRequestedWith == "XMLHttpRequest")
+            {
+                redirectContext.Response.StatusCode = 401;
+                redirectContext.HandleResponse();
+            }
+            else
+            {
+                // X-Scheme
+                string scheme = redirectContext.Request.Headers["X-Scheme"].ToString() ?? redirectContext.Request.Scheme;
+                if (string.IsNullOrEmpty(scheme))
+                {
+                    scheme = redirectContext.Request.Scheme;
+                }
+                var host = $"{scheme}://{redirectContext.Request.Host.Value}";
+                redirectContext.ProtocolMessage.RedirectUri = $"{host}/signin-oidc";
+                redirectContext.ProtocolMessage.PostLogoutRedirectUri = $"{host}/signout-callback-oidc";
+            }
+            return Task.CompletedTask;
+        }
+        private static Task OnMessageReceived(MessageReceivedContext context)
+        {
+            if (context.Properties is not null)
+            {
+                context.Properties.IsPersistent = false;
+            }
+            return Task.CompletedTask;
+        }
+        /// <summary>
+        /// 成功获取用户信息
+        /// </summary>
+        /// <param name="context"></param>
+        /// <returns></returns>
+        private static Task OnUserInformationReceived(UserInformationReceivedContext context)
+        {
+            if (context.User != null)
+            {
+                context.Options.ClaimActions.Clear();
+                // 从user数据拿属性添加到Claims中, "要添加的Claim Type" => "Claim Value取用户信息中的xx属性"
+                context.Options.ClaimActions.MapJsonKey("name", "UserAccount");
+                context.Options.ClaimActions.MapJsonKey("scope", "scope");
+                context.Options.ClaimActions.MapJsonKey("role", "role");
+                context.Options.ClaimActions.MapCustomJson("userInfo", JsonClaimValueTypes.Json, user =>
+                {
+                    string userInfoJson = user.GetRawText();
+                    return userInfoJson;
+                });
+            }
+            return Task.CompletedTask;
+        }
+
+        private static Task OnTokenResponseReceived(TokenResponseReceivedContext context)
+        {
+            var accessToken = context.TokenEndpointResponse.AccessToken;
+            // 检查是否成功获取到访问令牌
+            if (!string.IsNullOrEmpty(accessToken))
+            {
+                context.HttpContext.Session.SetString("token", accessToken);
+
+                // 将scope声明添加到用户的Claims中
+                var scopes = context.TokenEndpointResponse.Scope.Split(' ');
+                var claims = scopes.Select(x => new Claim("scope", x)).ToList();
+                var identity = new ClaimsIdentity(claims, context.Principal?.Identity?.AuthenticationType);
+                context.Principal?.AddIdentity(identity);
+            }
+            return Task.CompletedTask;
+        }
+
+// 前端封装异步请求, 添加请求头"X-Requested-With XMLHttpRequest"标识当前请求为一部请求, 方便后端在身份认证失败并且是异步请求时, 返回401状态码, 让前端处理身份过期的逻辑
+async function httpRequestAsync(url, spinnerEle = null, method = 'POST', body = '', contentType = '') {
+    try {
+        showSpinner(spinnerEle);
+        if (!contentType && method.toUpperCase() === 'POST') {
+            contentType = 'application/json';
+        }
+        const response = await fetch(url, {
+            method: method,
+            headers: {
+                'Content-Type': contentType,
+                'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: body
+        })
+
+        if (!response.ok) {
+            if (response.status === 401) {
+                showWarningBox('身份已过期, 请点击确定刷新页面', () => location.reload());
+                return;
+            }
+        }
+
+        var rspJson = await response.json();
+
+        return rspJson;
+    } catch (e) {
+        showErrorBox(e.message);
+    } finally {
+        closeSpinner(spinnerEle);
+    };
+}
+
+
+### identityserver4 鉴权 AddAuthentication Cookie方案 Basic
+    // 1. 注册鉴权服务(搞清楚你是谁)
+    builder.Services.AddAuthentication("MyAuthCookie")
+    .AddCookie("MyAuthCookie", config =>
+    {
+        config.Cookie.Name = "BasicAuth.Cookie";
+        config.LoginPath = "/WeatherForecast/Login";
+    });
+
+    // 2. 应用授权服务
+    app.UseAuthentication();
+    app.UseAuthorization();
+
+    // 3. 登录时, 用户Claim会写入Cookie(BasicAuth.Cookie); 用户访问接口时会读取BasicAuth.Cookie中用户的Claim. 这便是框架的授权的核心逻辑
+    [HttpGet("Login")]
+    public string Login()
+    {
+        var userPrincipal = new ClaimsPrincipal(new[]
+        {
+            new ClaimsIdentity(new List<Claim>()
+            {
+                new Claim(ClaimTypes.Name, "Bob"),
+                new Claim(ClaimTypes.Email, "Bob@qq.com"),
+                new Claim("Grandma.Says", "Very nice boi.")
+            }, "Grandma Identity"),
+            new ClaimsIdentity(new List<Claim>
+            {
+                new Claim(ClaimTypes.Name, "Bob K Foo"),
+                new Claim("DrivingLicese", "A+")
+            }, "Government")
+        });
+        HttpContext.SignInAsync(userPrincipal);
+        return "ok";
+    }
+
+
+### identityserver4 鉴权 AddAuthentication Bearer方案 对接IdentityServer
+string identityServerBaseUrl = configuration["Oidc:IdentityServerBaseUrl"];
+string apiName = configuration["Oidc:OidcApiName"];
+builder.Services.AddAuthentication(options =>
+{
+    options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultSignInScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultForbidScheme = JwtBearerDefaults.AuthenticationScheme;
+})
+// nuget: Microsoft.AspNetCore.Authentication.JwtBearer
+.AddJwtBearer(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    //BOOKMARK: Jwt校验 - Jwt Token 1.Authority配置
+    options.Authority = identityServerBaseUrl;
+    options.RequireHttpsMetadata = false;
+    // BOOKMARK: Jwt校验 - Jwt Token 2.Audience配置
+    options.Audience = apiName;
+    // BOOKMARK: Jwt校验 - Jwt Token 3.校验是否过期的频率
+    //options.TokenValidationParameters.ClockSkew = TimeSpan.FromMinutes(1);
+    // BOOKMARK: Jwt校验 - Jwt Token 4.必须设置过期时间
+    //options.TokenValidationParameters.RequireExpirationTime = true;
+
+    options.ForwardAuthenticate = "introspection";
+})
+// nuget: Duende.AspNetCore.Authentication.OAuth2Introspection
+.AddOAuth2Introspection("introspection", options =>
+{
+    options.Authority = identityServerBaseUrl;
+    options.CacheDuration = TimeSpan.FromMinutes(10);
+    options.ClientId = apiName;
+    options.ClientSecret = "secret";
+});
+
+
+### IdentityServer4 交互 撤销当前用户所有的token
+//[FromServices] IIdentityServerInteractionService identityServer
+await identityServer.RevokeTokensForCurrentSessionAsync();
+
+
+### IdentityServer4 cookie 从Cookie中获取token
+var accessToken = HttpContext.Current.AuthenticateAsync().GetAwaiter().GetResult().Properties.GetString(".Token.access_token");
+
+
+### Identity User Password 默认密码策略
+{
+  "requiredLength": 8,
+  "requiredUniqueChars": 1,
+  "requireNonAlphanumeric": true,
+  "requireLowercase": true,
+  "requireUppercase": true,
+  "requireDigit": true
+}
+
+
+### claim 给User添加Claims
+var identity = new ClaimsIdentity(new List<Claim> { new Claim("scope", "myapi") }, context.Principal.Identity.AuthenticationType);
+context.Principal.AddIdentity(identity);
+
+
+### claim 给User添加Claims - oidc AddOpenIdConnect() OnTokenResponseReceived
+private static Task OnTokenResponseReceived(TokenResponseReceivedContext context)
+{
+    var accessToken = context.TokenEndpointResponse.AccessToken;
+    // 检查是否成功获取到访问令牌
+    if (!string.IsNullOrEmpty(accessToken))
+    {
+        context.HttpContext.Session.SetString("token", accessToken);
+        //context.HttpContext.Response.HttpContext.Session.SetString("token", accessToken);
+
+        // 将scope声明添加到用户的Claims中
+        var scopes = context.TokenEndpointResponse.Scope.Split(' ');
+        var claims = scopes.Select(x => new Claim("scope", x)).ToList();
+        var identity = new ClaimsIdentity(claims, context.Principal.Identity.AuthenticationType);
+        context.Principal.AddIdentity(identity);
+    }
+    return Task.CompletedTask;
+}
+
+
+### attribute Bearer方案
+[Authorize(AuthenticationSchemes = IdentityServerAuthenticationDefaults.AuthenticationScheme)]
+
+
+### attribute Bearer AddAuthorization AddPolicy 为授权添加不同的策略 - 2.根据scope授权
+builder.Services.AddAuthorization(config =>
+{
+    config.AddPolicy("sfapi.2", policyBuilder =>
+    {
+        policyBuilder.RequireScope("sfapi2");
+    });
+    config.AddPolicy("sfapi.3", policyBuilder =>
+    {
+        policyBuilder.RequireScope("sfapi3");
+    });
+});
+
+
+### attribute Bearer AddAuthorization AddPolicy 为授权添加不同的策略 - 1.设置默认授权策略 DefaultPolicy
+var defaultAuthBuilder = new AuthorizationPolicyBuilder();
+        var defaultAuthPolicy = defaultAuthBuilder
+            .RequireAuthenticatedUser() // 需要已经通过鉴权的用户
+            .RequireClaim(ClaimTypes.DateOfBirth) // 已鉴权过的用户需要拥有"DateOfBirth" Claim(生日Claim)
+            .Build();
+        options.DefaultPolicy = defaultAuthPolicy; // DefaultPolicy即没有指定名称参数的Authorize特性标签将应用此策略
+
+
+### attribute Authorize 用户需要有拥有角色Admin才能访问
+//即用户必须拥有Claim为Role, 并且值为"Admin"; new Claim(ClaimTypes.Role, "Admin")
+Authorize(Roles = "Admin")
+public 接口返回值 接口名称(){...}
+
+
+### attribute Authorize 为接口添加自定义授权策略 只有管理员才能访问
+// 定义策略
+services.AddAuthorization(options =>
+{
+    options.AddPolicy("RequireResourcePermissionOrAdmin", policy =>
+    {
+        policy.RequireAssertion(context => context.User.HasClaim(c => c.Type == JwtClaimTypes.Role && c.Value == AdminConsts.AdministrationRole)
+                                            && context.User.HasClaim(c => c.Type == JwtClaimTypes.Scope && c.Value == AdminConsts.OidcApiName));
+    });
+});
+
+
+// 使用上面的策略授权
+[Authorize(Policy = AuthorizationConsts.AdministrationPolicy)]
+xxxController
+
+
+### UserManager GetUser - Subject - GetProfileDataAsync
+var user = _userManager.GetUserAsync(context.Subject);
+
+
+### swagger DI容器注册swagger配置支持implicit和authorization code
+services.AddSwaggerGen(options =>
+{
+    options.SwaggerDoc(adminApiConfiguration.ApiVersion, new OpenApiInfo { Title = adminApiConfiguration.ApiName, Version = adminApiConfiguration.ApiVersion });
+
+    var openApiOAuthFlow = new OpenApiOAuthFlow
+    {
+        AuthorizationUrl = new Uri($"{adminApiConfiguration.IdentityServerBaseUrl}/connect/authorize"),
+        TokenUrl = new Uri($"{adminApiConfiguration.IdentityServerBaseUrl}/connect/token"),
+        Scopes = new Dictionary<string, string>
+        {
+            { adminApiConfiguration.OidcApiName, adminApiConfiguration.ApiName }
+        }
+    };
+    options.AddSecurityDefinition("oauth2", new OpenApiSecurityScheme
+    {
+        Type = SecuritySchemeType.OAuth2,
+        Flows = new OpenApiOAuthFlows
+        {
+            // BOOKMARK: swagger授权配置 支持implicit和authorization code
+            Implicit = openApiOAuthFlow,
+            AuthorizationCode = openApiOAuthFlow
+        }
+    });
+    options.OperationFilter<AuthorizeCheckOperationFilter>();
+});
+
+
+### ssl identityserver4授权校验 ignore 忽略ssl校验 https证书校验
+var ignoreSslValidationHandler = new HttpClientHandler
+            {
+                ServerCertificateCustomValidationCallback = (httpRequestMessage, cert, certChain, policyErrors) => true
+            };
+            services.AddHttpClient(OAuth2IntrospectionDefaults.BackChannelHttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() =>
+                {
+                    var handler = ignoreSslValidationHandler;
+                    return handler;
+                });

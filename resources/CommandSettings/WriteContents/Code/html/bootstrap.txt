@@ -108,3 +108,223 @@ https://getbootstrap.net/icons/#install
     }
 }
 
+### select dropdown form-item search 可搜索下拉框
+<label for="exampleDataList" class="form-label">Datalist example</label>
+<input class="form-control" list="datalistOptions" id="exampleDataList" placeholder="Type to search...">
+<datalist id="datalistOptions">
+  <option value="San Francisco">
+  <option value="New York">
+  <option value="Seattle">
+  <option value="Los Angeles">
+  <option value="Chicago">
+</datalist>
+
+
+### select dropdown hidden search 默认隐藏的下拉框
+<!--下拉框默认隐藏, 点击标题, 下拉框和搜索栏显示-->
+<h3 class="my-3 text-center dropdown-toggle" id="list" data-bs-toggle="dropdown" aria-haspopup="true" aria-expanded="false">
+    Title
+</h3>
+<div class="dropdown-menu" aria-labelledby="list">
+    <div class="input-group mb-3">
+        <input type="text" class="form-control" id="searchDropdown" value="" placeholder="Search..." aria-label="Search" onkeyup="searchItems(this)" />
+    </div>
+    <div class="dropdown-divider"></div>
+    <a class="dropdown-item" data-value="value1" href="#" onclick="func('value1')">value1</a>
+    <a class="dropdown-item" data-value="value2" href="#" onclick="func('value2')">value2</a>
+</div>
+<script>
+    function func(value) {
+        console.log(value);
+    }
+
+    function searchItems(searchDropdown) {
+        var dropdownItems = searchDropdown.parentNode.parentNode.querySelectorAll(".dropdown-item");
+
+        var value = searchDropdown.value.toLowerCase();
+        dropdownItems.forEach(function (item) {
+            if (item.textContent.toLowerCase().indexOf(value) > -1) {
+                item.style.display = "block";
+            } else {
+                item.style.display = "none";
+            }
+        });
+    }
+</script>
+
+
+### form inline 水平布局 input group 一行多个input输入框
+<div class="input-group mb-3">
+  <input type="text" class="form-control" placeholder="Username" aria-label="Username">
+  <span class="input-group-text">@</span>
+  <input type="text" class="form-control" placeholder="Server" aria-label="Server">
+</div>
+
+
+### form inline 水平布局 label-input-button同一行
+<form class="row g-3">
+  <div class="col-auto">
+    <label for="staticEmail2" class="visually-hidden">Email</label>
+    <input type="text" readonly class="form-control-plaintext" id="staticEmail2" value="email@example.com">
+  </div>
+  <div class="col-auto">
+    <label for="inputPassword2" class="visually-hidden">Password</label>
+    <input type="password" class="form-control" id="inputPassword2" placeholder="Password">
+  </div>
+  <div class="col-auto">
+    <button type="submit" class="btn btn-primary mb-3">Confirm identity</button>
+  </div>
+</form>
+
+
+### modal 1.1 html button trigger
+<!-- Button trigger modal -->
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#exampleModal">
+  Launch demo modal
+</button>
+
+<!-- Modal -->
+<div class="modal fade" id="exampleModal" tabindex="-1" aria-labelledby="exampleModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h1 class="modal-title fs-5" id="exampleModalLabel">Modal title</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        ...
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary">Save changes</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+### modal 1.2 html prop 让按钮关联modal
+data-bs-toggle="modal" data-bs-target="#TARGET_MODAL"
+
+
+### modal 1.3 html prop Scrolling login content
+class="modal-dialog modal-dialog-scrollable"
+
+### modal 1.4 html static backdrop
+<!-- Button trigger modal -->
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#staticBackdrop">
+  Launch static backdrop modal
+</button>
+
+<!-- Modal -->
+<div class="modal fade" id="staticBackdrop" data-bs-backdrop="static" data-bs-keyboard="false" tabindex="-1" aria-labelledby="staticBackdropLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h1 class="modal-title fs-5" id="staticBackdropLabel">Modal title</h1>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        ...
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+        <button type="button" class="btn btn-primary">Understood</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+
+### modal 1.5 html porp 垂直居中
+class="modal-dialog modal-dialog-centered"
+
+### modal 2.1 js操作 show hide
+let options = { backdrop: true, focus: true, keyboard: true }
+//let options = { backdrop: 'static', focus: true, keyboard: true }
+const myModal = new bootstrap.Modal(document.getElementById('myModal'), options)
+//or
+//const myModalAlternative = new bootstrap.Modal('#myModal', options)
+myModal.show();
+myModal.hide();
+myModal.toggle();
+myModal.dispose();
+getInstance // Static method which allows you to get the modal instance associated with a DOM element.
+getOrCreateInstance
+
+### modal 2.2 js操作 show
+const myModal = document.getElementById('myModal')
+const myInput = document.getElementById('myInput')
+
+myModal.addEventListener('shown.bs.modal', () => {
+  myInput.focus()
+})
+
+myModal.addEventListener('hidden.bs.modal', () => {
+  console.log('Modal is now hidden')
+})
+
+
+### myweb 2. button_collapse
+<button type="button" class="btn btn-primary btn-sm mt-1" data-bs-toggle="collapse" href="#collapse${tableId}{{id}}" role="button" aria-expanded="true" aria-controls="collapse${tableId}{{id}}">关联信息</button>
+
+
+### myweb 2. button_column
+{ name: '', title: '操作', type: 'button', tmpl: `` }
+
+### myweb 2. button__execute json
+<button type="button" class="btn btn-primary btn-sm" data-table-id="${tableId}" data-content="{ &quot;processorIds&quot;: [${processorId}], &quot;stepId&quot;: {{id}} }" data-execute-url="/XController/XAction" data-method="POST" onclick="execute(this)">执行</button>
+
+### myweb 2. button__execute
+<button type="button" class="btn btn-primary btn-sm" data-table-id="${tableId}" data-content="&quot;{{id}}&quot;" data-execute-url="/XController/XAction" data-method="POST" onclick="execute(this)">执行</button>
+
+### myweb 2. button__update
+<button type="button" class="btn btn-primary btn-sm mt-1" data-table-id="${tableId}" data-id="{{id}}" data-fetch-url="/XController/GetX" data-update-url="/XController/UpdateXAction" data-method="POST" onclick="showUpdatePannel(this)">修改</button>
+
+### myweb 2. button_endpoint json
+data-table-id="${tableId}" data-content="{ &quot;processorIds&quot;: [${processorId}], &quot;stepId&quot;: {{id}} }" data-execute-url="/XController/XAction" data-method="POST" onclick="execute(this)"
+
+### myweb 2. button_endpoint
+data-table-id="${tableId}" data-content="&quot;{{id}}&quot;" data-execute-url="/XController/XAction" data-method="POST" onclick="execute(this)"
+
+### myweb 3. columns_setting 外键字段 数据源字段
+{ name: 'userId', title: '用户', type: 'dataSource|dataSourceApi=/User/List?pageIndex=1&pageSize=1000|displayField=nickName' },
+
+
+### propover 提示框
+<button type="button" class="btn btn-lg btn-danger" data-bs-toggle="popover" title="Popover title" data-bs-content="And here's some amazing content. It's very engaging. Right?">Click to toggle popover</button>
+
+### Tooltips 鼠标经过(hover)展示信息
+data-bs-toggle="tooltip" data-bs-html="true" data-bs-title="{HTML}"
+
+### collapse with card 折叠展开组件
+<div class="card">
+    <div class="card-header" id="heading-1111">
+        <h5 class="card-title mb-0">
+            <button class="btn btn-link" type="button" data-bs-toggle="collapse" data-bs-target="#collapse1111" aria-expanded="false" aria-controls="collapse1111">
+                {{title}}
+            </button>
+        </h5>
+    </div>
+    <div id="collapse1111" class="collapse" aria-labelledby="heading-1111" data-bs-parent="#accordion">
+        <div class="card-body">
+            <p class="card-text">
+                <span style="display: inline-block; width: 100px;">
+                    {{key}}
+                </span>
+                <span>:</span>
+                <span style="margin-bottom: 10px; color:darkgray;">
+                    {{value}}
+                </span>
+                <br>
+            </p>
+        </div>
+    </div>
+</div>
+
+### class flex布局 子元素靠右
+d-flex justify-content-end
+
+### class flex布局 水平排满中间空格填充
+d-flex justify-content-between
+

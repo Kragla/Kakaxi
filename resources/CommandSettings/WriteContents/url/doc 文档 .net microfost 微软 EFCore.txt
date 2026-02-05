@@ -1,1 +1,0 @@
-https://learn.microsoft.com/zh-cn/ef/core/managing-schemas/migrations/operations
