@@ -46,6 +46,8 @@ AUTH_TOKEN = os.environ["ANTHROPIC_AUTH_TOKEN"]
 MODEL = "deepseek-v4-pro"
 
 class TodoManager:
+    VALID_STATUS = ("pending", "in_process", "done")
+
     def __init__(self):
         self.items = []
 
@@ -60,7 +62,7 @@ class TodoManager:
             item_id = str(item.get("id", str(i + 1)))
             if not text:
                 raise ValueError(f"任务 {item_id} 的 text 不能为空")
-            if status not in ("pending", "in_process", "done"):
+            if status not in self.VALID_STATUS:
                 raise ValueError(f"任务 {item_id} 的 status 必须是 'pending', 'in_process' 或 'done'")
             if status == "in_process":
                 in_process_count += 1
@@ -86,62 +88,9 @@ class TodoManager:
 client = Anthropic(base_url=BASE_URL, auth_token=AUTH_TOKEN)
 
 SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
+SUBAGENT_SYSTEM = f"You are a coding subagent at {WORKDIR}. Complete the given task, then summarize your findings."
 
-def safe_path(p: str) -> Path:
-    path = (WORKDIR / p).resolve()
-    if not path.is_relative_to(WORKDIR):
-        raise ValueError(f"Path escapes workspace: {p}")
-    return path
-
-
-def run_bash(command: str) -> str:
-    dangerous = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]
-    if any(d in command for d in dangerous):
-        return "Error: Dangerous command blocked"
-    try:
-        r = subprocess.run(['bash', '-c', command], shell=True, cwd=os.getcwd(), capture_output=True, text=True, timeout=120, encoding='utf-8', errors='replace')
-        out = (r.stdout + r.stderr).strip()
-        return out[:50000] if out else "(no output)"
-    except subprocess.TimeoutExpired:
-        return "Error: Timeout (120s)"
-
-
-def write_file(path: str, content: str) -> str:
-    try:
-        fp = safe_path(path)
-        fp.parent.mkdir(parents=True, exist_ok=True)
-        # with open(path, "w", encoding="utf-8") as f:
-        #     f.write(content)
-        # return f"File written: {path}"
-        fp.write_text(content)
-        return f"Wrote {len(content)} bytes({path})"
-    except Exception as e:
-        return f"Error writing file {path}: {e}"
-
-
-def read_file(path: str, limit: int = None) -> str:
-    try:
-        lines = safe_path(path).read_text().splitlines()
-        if limit and limit < len(lines):
-            lines = lines[:limit] + [f"... ({len(lines) - limit} more)"]
-        return "\n".join(lines)[:50000]
-    except Exception as e:
-        return f"Error: {e}"
-    
-
-def edit_file(path: str, old_text: str, new_text: str) -> str:
-    try:
-        fp = safe_path(path)
-        content = fp.read_text()
-        if old_text not in content:
-            return f"Error: Text not found in {path}"
-        fp.write_text(content.replace(old_text, new_text, 1))
-        return f"Edited {path}"
-    except Exception as e:
-        return f"Error: {e}"
-    
-
-TOOLS = [
+CHILD_TOOLS = [
     {
         "name": "bash",
         "description": "Run a shell command.",
@@ -197,13 +146,32 @@ TOOLS = [
                         "properties": {
                             "id": {"type": "string"},
                             "text": {"type": "string"},
-                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]}
+                            "status": {"type": "string", "enum": ["pending", "in_process", "done"]}
                         },
                         "required": ["id", "text", "status"]
                     }
                 }
             },
             "required": ["items"]
+        }
+    },
+]
+PARENT_TOOLS = CHILD_TOOLS + [
+    {
+        "name": "task",
+        "description": "Spawn a subagent with fresh context. It shares the filesystem but not conversation history.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "prompt": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Short description of the task"
+                }
+            },
+            "required": ["prompt"]
         }
     },
 ]
@@ -216,6 +184,77 @@ TOOL_HANDLERS = {
     "todo":       lambda **kw: TODO.update(kw["items"]),
 }
 
+def safe_path(p: str) -> Path:
+    path = (WORKDIR / p).resolve()
+    if not path.is_relative_to(WORKDIR):
+        raise ValueError(f"Path escapes workspace: {p}")
+    return path
+
+
+def run_bash(command: str) -> str:
+    dangerous = ["rm -rf /", "sudo", "shutdown", "reboot", "> /dev/"]
+    if any(d in command for d in dangerous):
+        return "Error: Dangerous command blocked"
+    try:
+        r = subprocess.run(['bash', '-c', command], shell=True, cwd=os.getcwd(), capture_output=True, text=True, timeout=120, encoding='utf-8', errors='replace')
+        out = (r.stdout + r.stderr).strip()
+        return out[:50000] if out else "(no output)"
+    except subprocess.TimeoutExpired:
+        return "Error: Timeout (120s)"
+
+
+def write_file(path: str, content: str) -> str:
+    try:
+        fp = safe_path(path)
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        # with open(path, "w", encoding="utf-8") as f:
+        #     f.write(content)
+        # return f"File written: {path}"
+        fp.write_text(content)
+        return f"Wrote {len(content)} bytes({path})"
+    except Exception as e:
+        return f"Error writing file {path}: {e}"
+
+
+def read_file(path: str, limit: int = None) -> str:
+    try:
+        lines = safe_path(path).read_text().splitlines()
+        if limit and limit < len(lines):
+            lines = lines[:limit] + [f"... ({len(lines) - limit} more)"]
+        return "\n".join(lines)[:50000]
+    except Exception as e:
+        return f"Error: {e}"
+    
+
+def edit_file(path: str, old_text: str, new_text: str) -> str:
+    try:
+        fp = safe_path(path)
+        content = fp.read_text()
+        if old_text not in content:
+            return f"Error: Text not found in {path}"
+        fp.write_text(content.replace(old_text, new_text, 1))
+        return f"Edited {path}"
+    except Exception as e:
+        return f"Error: {e}"
+    
+
+def run_subagent(prompt: str) -> str:
+    sub_messages = [{"role": "user", "content": prompt}]
+    for _ in range(30): # 最多30轮
+        response = client.messages.create(model=MODEL, system=SUBAGENT_SYSTEM, messages=sub_messages, tools=CHILD_TOOLS, max_tokens=8000)
+        sub_messages.append({"role": "assistant", "content": response.content})
+        if response.stop_reason != "tool_use":
+            break
+        results = []
+        for block in response.content:
+            if block.type == "tool_use":
+                handler = TOOL_HANDLERS.get(block.name)
+                output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
+                results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(output)[:50000]})
+        sub_messages.append({"role": "user", "content": results})
+    return "".join(block.text for block in sub_messages[-1]["content"] if hasattr(block, "text"))
+    
+
 TODO = TodoManager()
 
 
@@ -223,7 +262,7 @@ TODO = TodoManager()
 def agent_loop(messages: list):
     rounds_since_todo = 0
     while True:
-        response = client.messages.create(model=MODEL, system=SYSTEM, messages=messages, tools=TOOLS, max_tokens=8000,)
+        response = client.messages.create(model=MODEL, system=SYSTEM, messages=messages, tools=PARENT_TOOLS, max_tokens=8000,)
         # Append assistant turn
         messages.append({"role": "assistant", "content": response.content})
         # 如果模型的结束原因不是 "tool_use", 就结束循环; 反之, 就是要使用工具, 模型将使用工具获取信息, 然后继续分析问题, 直到模型不再需要使用工具为止(一旦不使用工具那么说明模型已经给出最终答案)
@@ -232,21 +271,30 @@ def agent_loop(messages: list):
         # 执行工具调用的所有结果存储在这里
         results = []
         # 模型回答的内容是一个列表, 每个元素的type标记了该回答内容的类型, type值可能表示模型需要使用一个工具(type="tool_use")或仅代表模型的思考内容(type="thinking")
+        used_todo = False
         for block in response.content:
             if block.type == "tool_use":
-                handler = TOOL_HANDLERS.get(block.name)
-                try:
-                    output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
-                except Exception as e:
-                    output = f"Error: {e}"
-                print(f"> {block.name}:")
-                print(str(output)[:200])
+                output = None
+                if block.name == "task":
+                    desc = block.input.get("description", "")
+                    prompt = block.input.get("prompt", "")
+                    print(f"> task: {desc}")
+                    output = run_subagent(prompt)
+                else:
+                    handler = TOOL_HANDLERS.get(block.name)
+                    try:
+                        output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
+                    except Exception as e:
+                        output = f"Error: {e}"
+                    print(f"> {block.name}:")
+                    if block.name == "todo":
+                        used_todo = True
+                print(f"  {str(output)[:200]}")
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(output)})
-                if block.name == "todo":
-                    used_todo = True
         rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
         if rounds_since_todo >= 3:
-            results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
+            # results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
+            results[-1]["content"] += "\n\n<reminder>Update your todos.</reminder>"
         messages.append({"role": "user", "content": results})
 
 
