@@ -26,6 +26,8 @@ policy, hooks, and lifecycle controls on top.
 
 import os
 from pathlib import Path
+import re
+import yaml
 import subprocess
 import logging
 
@@ -38,7 +40,9 @@ load_dotenv(override=True)
 
 logger = logging.getLogger(__name__)
 WORKDIR = Path.cwd()
+SKILLS_DIR = WORKDIR / "skills"
 print(f"Working directory: {WORKDIR}")
+print(f"Skills directory: {SKILLS_DIR}")
 # ANTHROPIC_BASE_URL:   目前是 https://api.kimi.com/coding/, 必须包月, 暂不可用; 也可以改成https://www.packyapi.com
 # LLM_BASE_URL:         目前是 https://api.moonshot.cn/v1, 按量(按Token消耗从充值的余额中扣取费用, 不会过期), 但是不支持ANTHROPIC协议
 BASE_URL = os.getenv("ANTHROPIC_BASE_URL")
@@ -73,7 +77,7 @@ class TodoManager:
         self.items = validated
         return self.render()
 
-    
+
     def render(self) -> str:
         if not self.items:
             return "当前没有任务"
@@ -84,10 +88,66 @@ class TodoManager:
         done = sum(1 for t in self.items if t["status"] == "done")
         lines.append(f"\n总任务数: {len(self.items)}, 已完成: {done}, 待处理: {len(self.items) - done}")
         return "\n".join(lines)
+    
+
+class SkillLoader:
+    def __init__(self, skills_dir: Path):
+        self.skills_dir = skills_dir
+        self.skills = {}
+        self._load_all()
+
+    def _load_all(self):
+        if not self.skills_dir.exists():
+            return
+        for f in sorted(self.skills_dir.rglob("SKILL.md")):
+            text = f.read_text()
+            meta, body = self._parse_frontmatter(text)
+            name = meta.get("name", f.parent.name)
+            self.skills[name] = {"meta": meta, "body": body, "path": str(f)}
+
+    def _parse_frontmatter(self, text: str) -> tuple:
+        """Parse YAML frontmatter between --- delimiters."""
+        match = re.match(r"^---\n(.*?)\n---\n(.*)", text, re.DOTALL)
+        if not match:
+            return {}, text
+        try:
+            meta = yaml.safe_load(match.group(1)) or {}
+        except yaml.YAMLError:
+            meta = {}
+        return meta, match.group(2).strip()
+
+    def get_descriptions(self) -> str:
+        """Layer 1: short descriptions for the system prompt."""
+        if not self.skills:
+            return "(no skills available)"
+        lines = []
+        for name, skill in self.skills.items():
+            desc = skill["meta"].get("description", "No description")
+            tags = skill["meta"].get("tags", "")
+            line = f"  - {name}: {desc}"
+            if tags:
+                line += f" [{tags}]"
+            lines.append(line)
+        return "\n".join(lines)
+
+    def get_content(self, name: str) -> str:
+        """Layer 2: full skill body returned in tool_result."""
+        skill = self.skills.get(name)
+        if not skill:
+            return f"Error: Unknown skill '{name}'. Available: {', '.join(self.skills.keys())}"
+        return f"<skill name=\"{name}\">\n{skill['body']}\n</skill>"
+
 
 client = Anthropic(base_url=BASE_URL, auth_token=AUTH_TOKEN)
 
-SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
+TODO = TodoManager()
+SKILL_LOADER = SkillLoader(SKILLS_DIR)
+# SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
+SYSTEM = f"""You are a coding agent at {WORKDIR}.
+Act, don't just explain. Prefer tools to investigate and fix problems in the workspace.
+When a task matches specialized knowledge below, call load_skill first, then follow that skill. For ordinary coding/shell work, use bash and file tools directly—do not wait for a skill.
+Skills available:
+{SKILL_LOADER.get_descriptions()}"""
 SUBAGENT_SYSTEM = f"You are a coding subagent at {WORKDIR}. Complete the given task, then summarize your findings."
 
 CHILD_TOOLS = [
@@ -155,6 +215,16 @@ CHILD_TOOLS = [
             "required": ["items"]
         }
     },
+    {
+        "name": "load_skill", "description": "Load a skill by name.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Skill name to load"}
+            },
+            "required": ["name"]
+        }
+    }
 ]
 PARENT_TOOLS = CHILD_TOOLS + [
     {
@@ -176,12 +246,14 @@ PARENT_TOOLS = CHILD_TOOLS + [
     },
 ]
 
+
 TOOL_HANDLERS = {
     "bash":       lambda **kw: run_bash(kw["command"]),
     "read_file":  lambda **kw: read_file(kw["path"], kw.get("limit")),
     "write_file": lambda **kw: write_file(kw["path"], kw["content"]),
     "edit_file":  lambda **kw: edit_file(kw["path"], kw["old_text"], kw["new_text"]),
     "todo":       lambda **kw: TODO.update(kw["items"]),
+    "load_skill": lambda **kw: SKILL_LOADER.get_content(kw["name"]),
 }
 
 def safe_path(p: str) -> Path:
@@ -253,9 +325,6 @@ def run_subagent(prompt: str) -> str:
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(output)[:50000]})
         sub_messages.append({"role": "user", "content": results})
     return "".join(block.text for block in sub_messages[-1]["content"] if hasattr(block, "text"))
-    
-
-TODO = TodoManager()
 
 
 # -- The core pattern: a while loop that calls tools until the model stops --
@@ -292,7 +361,8 @@ def agent_loop(messages: list):
                 print(f"  {str(output)[:200]}")
                 results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(output)})
         rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
-        if rounds_since_todo >= 3:
+        # 通常results有内容, 但是防止LLM出错或其他原因导致空列表时程序炸掉
+        if rounds_since_todo >= 3 and results:
             # results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
             results[-1]["content"] += "\n\n<reminder>Update your todos.</reminder>"
         messages.append({"role": "user", "content": results})
