@@ -137,7 +137,10 @@ def main():
 # 用户指定变量值
 def fill_datacontext_by_user_input(variables, data_context, version_controller, interacting):
     for item in variables:
-        current = input(f'请输入{item["name"]}:') if interacting else find_current_version(version_controller)
+        # current = input(f'请输入{item["name"]}:') if interacting else find_current_version(version_controller)
+        current = ''
+        if interacting:
+            current = input(f'请输入{item["name"]}:')
         if not current and item["name"] == 'version name':
             current = find_current_version(version_controller)
 

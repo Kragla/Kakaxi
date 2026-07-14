@@ -1,0 +1,11 @@
+### 固定在顶部
+sticky top-0
+
+### height 高度 Header组件高度h-6(4rem, 64px)
+h-16
+
+### flex 垂直居中
+flex items-center
+
+### flex-1 将左右内容推向两边, 自己占据中间所有空间
+flex-1

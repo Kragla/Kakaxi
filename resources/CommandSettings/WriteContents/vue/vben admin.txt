@@ -1,0 +1,862 @@
+### 自定义加载动画
+1. .env 添加样式配置
+# 加载动画样式: cube-旋转正方形(默认), dot-气泡旋转
+VITE_APP_LOADING_STYLE=dot
+
+2.internal/vite-config/src/plugins/inject-app-loading/index.ts 文件根据配置读取对应的loading html
+2.1
+/**
+ * 内置的加载动画模板名称
+ * - cube: 旋转正方形（默认）
+ * - dot: 气泡旋转
+ */
+type LoadingStyle = 'cube' | 'dot';
+
+2.2 viteInjectAppLoadingPlugin方法根据环境变量选择内置加载动画模板
+
+  // 根据环境变量选择内置加载动画模板
+  const loadingStyle = (env.VITE_APP_LOADING_STYLE || 'cube') as LoadingStyle;
+  const loadingHtml = await getLoadingRawByHtmlTemplate(loadingTemplate, loadingStyle);
+  
+  ...
+  // 根据URL路径动态设置加载动画标题（移动端显示"疗休养"）
+  (function() {
+    var path = window.location.pathname;
+    var titleEl = document.querySelector('#__app-loading__ .title');
+    if (titleEl && path.indexOf('/m') === 0) {
+      titleEl.textContent = '疗休养';
+    }
+  })();
+</script>
+`
+
+2.3 
+/**
+ * 内置加载动画模板映射
+ */
+const BUILTIN_LOADING_TEMPLATES: Record<LoadingStyle, string> = {
+  cube: 'loading-cube.html',
+  dot: 'loading-dot.html',
+};
+
+2.4
+/**
+ * 内置加载动画模板映射
+ */
+const BUILTIN_LOADING_TEMPLATES: Record<LoadingStyle, string> = {
+  cube: 'loading-cube.html',
+  dot: 'loading-dot.html',
+};
+
+/**
+ * 用于获取loading的html模板
+ */
+async function getLoadingRawByHtmlTemplate(
+  loadingTemplate: string,
+  loadingStyle: LoadingStyle = 'cube',
+) {
+  // 优先使用app内自定义loading模板
+  let appLoadingPath = join(process.cwd(), loadingTemplate);
+
+  if (fs.existsSync(appLoadingPath)) {
+    return await fsp.readFile(appLoadingPath, 'utf8');
+  }
+
+  // 根据loadingStyle选择内置模板
+  const builtinTemplate = BUILTIN_LOADING_TEMPLATES[loadingStyle] || BUILTIN_LOADING_TEMPLATES.cube;
+  const __dirname = fileURLToPath(new URL('.', import.meta.url));
+  appLoadingPath = join(__dirname, builtinTemplate);
+
+  return await fsp.readFile(appLoadingPath, 'utf8');
+}
+
+3. loading-cube.html
+<style data-app-loading="inject-css">
+  html {
+    /* same as ant-design-vue/dist/reset.css setting, avoid the title line-height changed */
+    line-height: 1.15;
+  }
+
+  .loading {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #f4f7f9;
+  }
+
+  .loading.hidden {
+    pointer-events: none;
+    visibility: hidden;
+    opacity: 0;
+    transition: all 0.8s ease-out;
+  }
+
+  .dark .loading {
+    background: #0d0d10;
+  }
+
+  .title {
+    margin-top: 66px;
+    font-size: 28px;
+    font-weight: 600;
+    color: rgb(0 0 0 / 85%);
+  }
+
+  .dark .title {
+    color: #fff;
+  }
+
+  .loader {
+    position: relative;
+    width: 48px;
+    height: 48px;
+  }
+
+  .loader::before {
+    position: absolute;
+    top: 60px;
+    left: 0;
+    width: 48px;
+    height: 5px;
+    content: '';
+    background: hsl(var(--primary, 210 100% 50%) / 50%);
+    border-radius: 50%;
+    animation: shadow-ani 0.5s linear infinite;
+  }
+
+  .loader::after {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    content: '';
+    background: hsl(var(--primary, 210 100% 50%));
+    border-radius: 4px;
+    animation: jump-ani 0.5s linear infinite;
+  }
+
+  @keyframes jump-ani {
+    15% {
+      border-bottom-right-radius: 3px;
+    }
+
+    25% {
+      transform: translateY(9px) rotate(22.5deg);
+    }
+
+    50% {
+      border-bottom-right-radius: 40px;
+      transform: translateY(18px) scale(1, 0.9) rotate(45deg);
+    }
+
+    75% {
+      transform: translateY(9px) rotate(67.5deg);
+    }
+
+    100% {
+      transform: translateY(0) rotate(90deg);
+    }
+  }
+
+  @keyframes shadow-ani {
+    0%,
+    100% {
+      transform: scale(1, 1);
+    }
+
+    50% {
+      transform: scale(1.2, 1);
+    }
+  }
+</style>
+<div class="loading" id="__app-loading__">
+  <div class="loader"></div>
+  <div class="title"><%= VITE_APP_TITLE %></div>
+</div>
+
+4. loading-dot.html
+<style data-app-loading="inject-css">
+  html {
+    /* same as ant-design-vue/dist/reset.css setting, avoid the title line-height changed */
+    line-height: 1.15;
+  }
+
+  .dark .loading {
+    background-color: #0d0d10;
+  }
+
+  .dark .loading .title {
+    color: rgb(255 255 255 / 85%);
+  }
+
+  .loading {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    pointer-events: none;
+    background-color: #f4f7f9;
+  }
+
+  .loading.hidden {
+    visibility: hidden;
+    opacity: 0;
+    transition: all 0.6s ease-out;
+  }
+
+  .loading .title {
+    margin-top: 36px;
+    font-size: 30px;
+    font-weight: 600;
+    color: rgb(0 0 0 / 85%);
+  }
+
+  .dot {
+    position: relative;
+    box-sizing: border-box;
+    display: inline-block;
+    width: 48px;
+    height: 48px;
+    margin-top: 30px;
+    font-size: 32px;
+    transform: rotate(45deg);
+    animation: rotate-ani 1.2s infinite linear;
+  }
+
+  .dot i {
+    position: absolute;
+    display: block;
+    width: 20px;
+    height: 20px;
+    background-color: hsl(var(--primary, 210 100% 50%));
+    border-radius: 100%;
+    opacity: 0.3;
+    transform: scale(0.75);
+    transform-origin: 50% 50%;
+    animation: spin-move-ani 1s infinite linear alternate;
+  }
+
+  .dot i:nth-child(1) {
+    top: 0;
+    left: 0;
+  }
+
+  .dot i:nth-child(2) {
+    top: 0;
+    right: 0;
+    animation-delay: 0.4s;
+  }
+
+  .dot i:nth-child(3) {
+    right: 0;
+    bottom: 0;
+    animation-delay: 0.8s;
+  }
+
+  .dot i:nth-child(4) {
+    bottom: 0;
+    left: 0;
+    animation-delay: 1.2s;
+  }
+
+  @keyframes rotate-ani {
+    to {
+      transform: rotate(405deg);
+    }
+  }
+
+  @keyframes spin-move-ani {
+    to {
+      opacity: 1;
+    }
+  }
+</style>
+<div class="loading" id="__app-loading__">
+  <span class="dot"><i></i><i></i><i></i><i></i></span>
+  <div class="title"><%= VITE_APP_TITLE %></div>
+</div>
+
+
+
+### 添加一个页面 - userinfo
+1. api - apps/web-antd/src/api/系统名/userinfo.ts
+import { recuperationClient as requestClient } from '#/api/request';
+
+// api接口的前缀
+const BASE = '/系统名/api/UserInfo';
+
+/** 用户信息数据结构 */
+export interface UserInfo {
+  ...
+}
+
+/** 获取会员出行清单（按年度统计，以人员为维度） */
+export function getUserList(name?: string) {
+  return requestClient.get<UserInfo[]>(`${BASE}/List`, {
+    params: { name },
+  });
+}
+
+2. 菜单/路由 apps/web-antd/src/router/routes/modules/userinfo.ts
+import type { RouteRecordRaw } from 'vue-router';
+
+import { BasicLayout } from '#/layouts';
+
+const routes: RouteRecordRaw[] = [
+  {
+    component: BasicLayout,
+    meta: {
+      icon: 'lucide:bar-chart-3',
+      order: 3,
+      title: '统计分析',
+      authority: ['Administrator'],
+    },
+    name: 'UserInfo',
+    path: '/userinfo',
+    redirect: '/userinfo/user-list',
+    children: [
+      {
+        name: 'UserList',
+        path: 'user-list',
+        component: () => import('#/views/userinfo/user-list/index.vue'),
+        meta: {
+          icon: 'lucide:users',
+          title: '用户列表',
+          authority: ['Administrator'],
+        },
+      },
+    ],
+  },
+];
+
+export default routes;
+
+3. 视图/页面 apps/web-antd/src/views/userinfo/user-list/index.vue
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+import dayjs from 'dayjs';
+
+import {
+  getUserList,
+  RouteNature,
+  RouteType,
+  type MemberTravelDetailDto,
+  type MemberTravelStatDto,
+} from '#/api/recuperation/statistics';
+import {
+  TravelRouteStatus,
+} from '#/api/recuperation/travel-route';
+
+const router = useRouter();
+
+// === 状态 ===
+const loading = ref(false);
+const selectedYear = ref<number>(new Date().getFullYear());
+const yearlyData = ref<MemberTravelStatDto[]>([]);
+
+// === 计算属性 ===
+const availableYears = computed(() => {
+  const currentYear = new Date().getFullYear();
+  const years: number[] = [];
+  for (let y = currentYear; y >= currentYear - 10; y--) {
+    years.push(y);
+  }
+  return years;
+});
+
+const currentYearData = computed(() => {
+  return yearlyData.value.find((d) => d.year === selectedYear.value);
+});
+
+const tableData = computed(() => {
+  return currentYearData.value?.members || [];
+});
+
+// === 表格列定义 ===
+const columns = [
+  {
+    title: '序号',
+    key: 'index',
+    width: 60,
+  },
+  {
+    title: '姓名',
+    dataIndex: 'userName',
+    key: 'userName',
+    width: 90,
+  },
+  {
+    title: '工号',
+    dataIndex: 'jobNo',
+    key: 'jobNo',
+    width: 100,
+  },
+  {
+    title: '部门',
+    dataIndex: 'department',
+    key: 'department',
+    width: 140,
+  },
+  {
+    title: '手机号',
+    dataIndex: 'phone',
+    key: 'phone',
+    width: 120,
+  },
+  {
+    title: '注册时间',
+    key: 'registrationTime',
+    width: 200,
+  }
+];
+
+// === 方法 ===
+async function loadData() {
+  loading.value = true;
+  try {
+    yearlyData.value = (await getUserList(selectedYear.value)) || [];
+  } catch {
+    // 错误由拦截器统一处理
+  } finally {
+    loading.value = false;
+  }
+}
+
+function handleYearChange() {
+  loadData();
+}
+
+function handleJumpToRegistration(record: MemberTravelDetailDto) {
+  router.push({
+    path: '/travel/registration',
+    query: { travelRouteId: record.travelRouteId },
+  });
+}
+
+// === 生命周期 ===
+onMounted(() => {
+  loadData();
+});
+</script>
+
+<template>
+  <div class="p-4">
+    <!-- 搜索栏 -->
+    <a-card :bordered="false" class="mb-4">
+      <a-form layout="inline">
+        <a-form-item label="年度">
+          <a-select
+            v-model:value="selectedYear"
+            style="width: 120px"
+            @change="handleYearChange"
+          >
+            <a-select-option
+              v-for="year in availableYears"
+              :key="year"
+              :value="year"
+            >
+              {{ year }}年
+            </a-select-option>
+          </a-select>
+        </a-form-item>
+      </a-form>
+    </a-card>
+
+    <!-- 列表上方卡片 统计或显示其他信息 -->
+    <a-card
+      :bordered="false"
+      class="mb-4"
+      style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%)"
+    >
+      <a-row :gutter="24">
+        <a-col :span="6">
+          <div class="stat-item">
+            <div class="stat-value">{{ xx }}</div>
+            <div class="stat-label">xxx</div>
+          </div>
+        </a-col>
+        <a-col :span="6">
+          <div class="stat-item">
+            <div class="stat-value">
+              {{ xx }}
+            </div>
+            <div class="stat-label">xxx</div>
+          </div>
+        </a-col>
+        <a-col :span="6">
+          <div class="stat-item">
+            <div class="stat-value">
+              {{ xx }}
+            </div>
+            <div class="stat-label">xxx</div>
+          </div>
+        </a-col>
+        <a-col :span="6">
+          <div class="stat-item">
+            <div class="stat-value">
+              {{ xx }}
+            </div>
+            <div class="stat-label">xxx</div>
+          </div>
+        </a-col>
+      </a-row>
+    </a-card>
+
+    <!-- 数据表格 -->
+    <a-card :bordered="false">
+      <a-table
+        :columns="columns"
+        :data-source="tableData"
+        :loading="loading"
+        :pagination="false"
+        row-key="registrationId"
+        size="middle"
+      >
+        <!-- 自定义列渲染 -->
+        <template #bodyCell="{ column, record, index }">
+          <!-- 序号 -->
+          <template v-if="column.key === 'index'">
+            {{ index + 1 }}
+          </template>
+
+          <!-- 出行时间 -->
+          <template v-else-if="column.key === 'travelTime'">
+            {{ dayjs(record.travelStartTime).format('YYYY-MM-DD') }}
+            ~
+            {{ dayjs(record.travelEndTime).format('YYYY-MM-DD') }}
+          </template>
+        </template>
+
+        <!-- 汇总行 -->
+        <template #summary>
+          <a-table-summary fixed>
+            <a-table-summary-row>
+              <a-table-summary-cell :index="0">合计</a-table-summary-cell>
+              <a-table-summary-cell :index="1">
+                <span style="font-weight: 600; color: #1677ff">
+                  {{ currentYearData?.totalMembers || 0 }}人
+                </span>
+              </a-table-summary-cell>
+              <a-table-summary-cell :index="2" />
+              <a-table-summary-cell :index="3" />
+              <a-table-summary-cell :index="4" />
+              <a-table-summary-cell :index="5">
+                <span style="font-weight: 600; color: #fa8c16">
+                  {{ xxx || 0 }}人
+                </span>
+              </a-table-summary-cell>
+              <a-table-summary-cell :index="6">
+                <span style="font-weight: 600">
+                  {{ xxx || 0 }}人
+                </span>
+              </a-table-summary-cell>
+              <a-table-summary-cell :index="7" />
+              <a-table-summary-cell :index="8" />
+              <a-table-summary-cell :index="9" />
+              <a-table-summary-cell :index="10" />
+              <a-table-summary-cell :index="11" />
+            </a-table-summary-row>
+          </a-table-summary>
+        </template>
+
+        <!-- 空状态 -->
+        <template #emptyText>
+          <a-empty description="暂无数据" />
+        </template>
+      </a-table>
+    </a-card>
+  </div>
+</template>
+
+<style scoped>
+.stat-item {
+  text-align: center;
+  color: #fff;
+}
+
+.stat-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.stat-label {
+  margin-top: 4px;
+  font-size: 14px;
+  color: rgb(255 255 255 / 80%);
+}
+
+.participant-link {
+  color: #1677ff;
+  cursor: pointer;
+  text-decoration: underline;
+  transition: color 0.2s;
+}
+
+.participant-link:hover {
+  color: #4096ff;
+}
+</style>
+
+
+
+### 搜索栏添加一个过滤条件 - 年份
+1. index.vue 添加对应变量(和组件绑定)
+const filterYear = ref<number | undefined>(undefined);
+
+2. index.vue 计算属性获取近10年的年份作为下拉选项
+const availableYears = computed(() => {
+  const currentYear = new Date().getFullYear();
+  const years: number[] = [];
+  for (let y = currentYear; y >= currentYear - 10; y--) {
+    years.push(y);
+  }
+  return years;
+});
+
+3. index.vue - 加载数据函数添加年份条件
+async function loadRegistrations() {
+  loading.value = true;
+  try {
+    const params: { name?: string; year?: number } = {};
+    // name等其他条件...
+    if (filterYear.value) {
+      params.year = filterYear.value;
+    }
+    registrations.value =
+      (await getRegistrationList(params)) || [];
+  } catch {
+    message.error('加载数据失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+4. 重置条件函数中添加重置年份
+function handleReset() {
+  // 其他...
+  filterYear.value = undefined;
+}
+
+
+### OIDC 回调地址添加BASE_URL前缀
+1. apps/web-antd/src/auth/config.ts
+1.2 getAuthConfig(): AuthConfig
+const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+...
+redirectUri = `${origin}${base}/oidc-callback`;
+silentRedirectUri = `${origin}${base}/silent-renew-oidc`;
+...
+postLogoutRedirectUri: `${origin}${base}`,
+
+1.2 getOidcConfig(): AuthConfig
+const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+...
+const redirectUri = oidcSettings?.redirect_uri || `${origin}${base}/oidc-callback`;
+const silentRedirectUri =
+  oidcSettings?.silent_redirect_uri || `${origin}${base}/silent-renew-oidc`;
+...
+postLogoutRedirectUri: `${origin}${base}`,
+
+2. apps/web-antd/src/properties/index.ts
+2.1 injectConfig(config: any): void
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+...
+    redirect_uri: `${origin}${base}/oidc-callback`,
+    silent_redirect_uri: `${origin}${base}/silent-renew-oidc`,
+
+用户"超级管理员"报名了, 有两个家属的现在数据是
+
+
+一下出行报名管理, 将家属信息放到列中, 有多个家属就多条数据, 比如重构
+超级管理员(工号admin)的有两个家属, 那么有三条数据, 用户姓名, 工号, 部门联系电话,身份证号都是"超级管理员"的信息, 然后添加家属姓名, 家属
+
+
+### 添加批量导入操作, 显示导入结果
+1. api文件添加接口请求函数: apps/web-antd/src/api/{APP_NAME}/{VIEW_NAME}.ts
+/** Excel 导入失败明细 */
+export interface ImportFailDetail {
+  rowIndex: number;
+  userIdentifier: string;
+  reason: string;
+}
+/** Excel 导入结果 */
+export interface ImportExcelResult {
+  successCount: number;
+  failCount: number;
+  failDetails: ImportFailDetail[];
+}
+/** Excel 批量导入报名数据 */
+export function importXxxx(id: string, file: File) {
+  const formData = new FormData();
+  formData.append('file', file);
+  return requestClient.post<ImportExcelResult>(
+    `${BASE}/${id}/import-xxx`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 5 * 60 * 1000,
+    },
+  );
+}
+
+2. 修改视图: apps/web-antd/src/views/travel/route/index.vue
+...
+import { ..., h, ... } from 'vue';
+...
+import {
+  ...
+  downloadXxxImportTemplate,
+  importXxx,
+  ...
+  type ImportExcelResult,
+  ...,
+} from '#/api/{APP_NAME}/{VIEW_NAME}';
+
+...
+
+// ============ Excel 导入{业务数据名称} ============
+const importingId = ref<string | null>(null);
+const templateDownloading = ref(false);
+
+// 下载{业务数据名称}导入 Excel 模板
+async function handleDownloadTemplate() {
+  templateDownloading.value = true;
+  try {
+    const downloadUrl = await downloadXxxImportTemplate();
+    if (!downloadUrl) {
+      message.error('获取模板失败');
+      return;
+    }
+    const response = await fetch(downloadUrl);
+    if (!response.ok) {
+      message.error('下载模板失败');
+      return;
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = '{业务数据名称}导入模板.xlsx';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
+    message.success('模板下载成功');
+  } catch {
+    message.error('下载模板失败');
+  } finally {
+    templateDownloading.value = false;
+  }
+}
+
+function showImportResultModal(record: TravelRouteEntity, result: ImportExcelResult) {
+  const failDetails = result.failDetails || [];
+  Modal.info({
+    title: `导入结果：${record.routeName ?? ''}`,
+    width: 640,
+    content: h('div', [
+      h('p', { style: 'margin-bottom:8px;' }, [
+        h('span', { style: 'color:#52c41a;margin-right:16px;' }, `成功：${result.successCount} 条`),
+        h('span', { style: 'color:#ff4d4f;' }, `失败：${result.failCount} 条`),
+      ]),
+      failDetails.length > 0
+        ? h(
+            'div',
+            { style: 'max-height:320px;overflow:auto;border:1px solid #f0f0f0;border-radius:4px;' },
+            h(
+              'table',
+              { style: 'width:100%;border-collapse:collapse;font-size:12px;' },
+              [
+                h('thead', h('tr', { style: 'background:#fafafa;' }, [
+                  h('th', { style: 'padding:6px 8px;text-align:left;border-bottom:1px solid #f0f0f0;' }, '行号'),
+                  h('th', { style: 'padding:6px 8px;text-align:left;border-bottom:1px solid #f0f0f0;' }, '用户标识'),
+                  h('th', { style: 'padding:6px 8px;text-align:left;border-bottom:1px solid #f0f0f0;' }, '失败原因'),
+                ])),
+                h('tbody', failDetails.map((item) =>
+                  h('tr', [
+                    h('td', { style: 'padding:6px 8px;border-bottom:1px solid #f5f5f5;' }, String(item.rowIndex)),
+                    h('td', { style: 'padding:6px 8px;border-bottom:1px solid #f5f5f5;' }, item.userIdentifier ?? ''),
+                    h('td', { style: 'padding:6px 8px;border-bottom:1px solid #f5f5f5;color:#ff4d4f;' }, item.reason ?? ''),
+                  ]),
+                )),
+              ],
+            ),
+          )
+        : null,
+    ]),
+  });
+}
+
+async function handleImportXxx(record: XXXEntity, file: File) {
+  if (!record.id) return false;
+  const isExcel =
+    file.name.toLowerCase().endsWith('.xlsx') ||
+    file.name.toLowerCase().endsWith('.xls');
+  if (!isExcel) {
+    message.error('仅支持 .xlsx / .xls 格式');
+    return false;
+  }
+  importingId.value = record.id;
+  try {
+    const result = await importXxx(record.id, file);
+    showImportResultModal(record, result);
+    fetchData();
+  } catch {
+    message.error('导入失败');
+  } finally {
+    importingId.value = null;
+  }
+  return false;
+}
+
+
+<!-- 操作栏 + 表格 -->
+<a-card :bordered="false" class="table-card">
+  <div class="table-toolbar">
+    ...
+    <a-button
+      style="margin-left: 8px"
+      :loading="templateDownloading"
+      @click="handleDownloadTemplate"
+    >下载导入模板</a-button>
+  </div>
+
+
+
+<template v-if="record.status === 1">
+  <a-button size="small" type="link" @click="xxx(record)">xx</a-button>
+  <a-button type="primary" size="small" @click="xxxx(record)">xx</a-button>
+  <a-upload
+    :before-upload="(file: File) => handleImportXxx(record, file)"
+    :show-upload-list="false"
+    accept=".xlsx,.xls"
+  >
+    <a-button
+      size="small"
+      type="link"
+      :loading="importingId === record.id"
+    >Excel导入</a-button>
+  </a-upload>
+  ...
+</template>

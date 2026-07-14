@@ -7,3 +7,35 @@
 ### 反向引用 组名引用 适用于对称结构,如英文双引号
 @"\w+\.Replace\(((?<Quotation>""{0,1})(?<First>[\w\s]+)\k<Quotation>,\s*\k<Quotation>(?<Second>[\w\s\?]+)\k<Quotation>)\);"
 
+### phonenumber mobile 手机号脱敏 匹配替换中间4个号码
+/// <summary>
+/// 手机号脱敏处理
+/// 13812345678 -> 138****5678
+/// </summary>
+static string MaskPhoneNumber(string phoneNumber)
+{
+    if (string.IsNullOrEmpty(phoneNumber) || phoneNumber.Length != 11)
+        return phoneNumber;
+
+    // 正则脱敏：保留前3位和后4位，中间用****代替
+    return System.Text.RegularExpressions.Regex.Replace(
+        phoneNumber,
+        @"(\d{3})\d{4}(\d{4})",
+        "$1****$2"
+    );
+}
+
+/// <summary>
+/// 对JSON字符串中的手机号字段进行脱敏
+/// </summary>
+static string MaskPhoneInJson(string jsonData)
+{
+    return System.Text.RegularExpressions.Regex.Replace(jsonData, @"""(?<phoneField>(phoneNumber)|(purePhoneNumber)|(mobile))"":\s*""(?<phone>\d+)""", match =>
+    {
+        string originalPhone = match.Groups["phone"].Value;
+        string phoneField = match.Groups["phoneField"].Value;
+        string maskedPhone = MaskPhoneNumber(originalPhone);
+        return $"\"{phoneField}\": \"{maskedPhone}\"";
+    });
+}
+

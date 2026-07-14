@@ -264,3 +264,22 @@ else
     result = responseObj;
 }
 return result;
+
+
+### 复用HttpClient本质是复用HttpMessageHandler并发写DefaultRequestHeaders(共享)产生竞争
+// GET 请求
+using var request = new HttpRequestMessage(HttpMethod.Get, $"{authority}/connect/userinfo");
+request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+using var userinfoResponse = await client.SendAsync(request);
+
+
+// POST 请求
+var token = httpContextAccessor.HttpContext.Request.Headers["Authorization"].FirstOrDefault()?.Replace("Bearer ", "");
+
+using var request = new HttpRequestMessage(HttpMethod.Post, api);
+request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+var data = ToExportDictionary(sourcedata, exportFields);
+var bodyContent = JsonConvert.SerializeObject(data);
+request.Content = new StringContent(bodyContent, Encoding.UTF8, "application/json");
+using var result = await client.SendAsync(request);

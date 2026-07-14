@@ -1,0 +1,3 @@
+### TimeSpan overflowed because the duration is too long
+接口是连续查询几张表, 一开始正常, 一两个小时之后查询到某一张表会突然报错, 貌似是由于连接池中连接的异常;
+解决办法: 连接字符串添加 `Validate Connection=true;Connection Lifetime=300;Self Tuning=false;`

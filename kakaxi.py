@@ -134,7 +134,7 @@ class Kakaxi(object):
                                 first_newline_index = titleAndContent.index('\n')
                                 
                                 subTitle = titleAndContent[0:first_newline_index].strip()
-                                if subTitle.endswith('::'):
+                                if subTitle.endswith('::') or '/operatekeyboardandmouse/' in file.lower():
                                     subTitle = subTitle[:-2].strip()
                                     script_type = 1
                                 sub_key = f"{key} - {subTitle}"

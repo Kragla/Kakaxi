@@ -1,0 +1,8 @@
+### 生成公钥私钥对 rsa
+ssh-keygen -t rsa
+
+### 生成公钥私钥对 ed25519
+ssh-keygen -t ed25519
+
+### 生成公钥私钥对 ecdsa (visual studio)
+ssh-keygen -t ecdsa -b 521

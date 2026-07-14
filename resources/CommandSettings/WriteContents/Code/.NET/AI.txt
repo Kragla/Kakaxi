@@ -1,0 +1,328 @@
+### MCP服务 - web api改造支持MCP服务
+1. 在 Web API 项目（如 xxx.api.csproj）中添加：<PackageReference Include="ModelContextProtocol.AspNetCore" Version="1.2.0" />
+
+2. 创建 McpControllerInvoker 辅助类(在 API 项目中新建目录 McpTools/，添加 McpControllerInvoker.cs：)
+using System;
+using System.Threading.Tasks;
+using FreeSql;  // 若项目无 FreeSql，可去掉 RunInTransactionAsync
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace YourProject.api.McpTools
+{
+    public sealed class McpControllerInvoker
+    {
+        private readonly IHttpContextAccessor _httpContextAccessor;
+
+        public McpControllerInvoker(IHttpContextAccessor httpContextAccessor)
+        {
+            _httpContextAccessor = httpContextAccessor;
+        }
+
+        private HttpContext HttpContext =>
+            _httpContextAccessor.HttpContext
+            ?? throw new InvalidOperationException("MCP 工具调用缺少有效的 HttpContext。");
+
+        private IServiceProvider Services => HttpContext.RequestServices;
+
+        // 解析 [FromServices] 参数
+        public T GetService<T>() where T : notnull
+            => Services.GetRequiredService<T>();
+
+        // 在当前请求作用域构造 Controller，并注入 HttpContext
+        public TController CreateController<TController>() where TController : ControllerBase
+        {
+            var controller = ActivatorUtilities.CreateInstance<TController>(Services);
+            controller.ControllerContext = new ControllerContext { HttpContext = HttpContext };
+            return controller;
+        }
+
+        // 复刻 [AutoTran]：有 UnitOfWorkManager 则开事务
+        public async Task<TResult> RunInTransactionAsync<TResult>(Func<Task<TResult>> action)
+        {
+            var uowManager = Services.GetService<UnitOfWorkManager>();
+            if (uowManager is null) return await action();
+
+            using var uow = uowManager.Begin();
+            var result = await action();
+            uow.Commit();
+            return result;
+        }
+    }
+}
+
+3：编写 MCP Tool 类
+3.1 基本模板
+using System.ComponentModel;
+using System.Threading.Tasks;
+using ModelContextProtocol.Server;
+using YourProject.api.Controllers;
+using Iduo.Net.util.ui;  // 或你项目的统一返回类型
+
+namespace YourProject.api.McpTools
+{
+    [McpServerToolType]   // 标记此类包含 MCP 工具
+    public sealed class XxxMcpTools
+    {
+        private readonly McpControllerInvoker _invoker;
+
+        public XxxMcpTools(McpControllerInvoker invoker)
+        {
+            _invoker = invoker;
+        }
+
+        [McpServerTool(Name = "模块_动作_对象")]   // 工具名：snake_case，全局唯一
+        [Description("说明用途、关键参数含义、返回值含义。")]
+        public Task<Result<TOut>> DoSomething(
+            [Description("参数说明")] string id,
+            [Description("查询条件")] SomeSearchDto search)
+        {
+            return _invoker.CreateController<SomeController>().DoSomething(id, search);
+        }
+    }
+}
+
+3.2 三种常见封装模式
+模式 A — 只读查询（直接转发）
+[McpServerTool(Name = "users_get_user_info")]
+[Description("获取用户信息。userId 为用户表主键")]
+public Task<Result<UserInfoOutDto>> GetUserInfo(
+    [Description("用户数据主键")] string userId,
+    [Description("根据用户名查询, userId不为空时无需此参数, 不传userId时可以使用姓名查询用户")] string userName = "")
+{
+    return _invoker.CreateController<UsersController>().GetUserInfo(userId, userName);
+}
+
+模式 B — 写操作（加事务）, 这种只有内部实现是FreeSql的时候才有用
+[McpServerTool(Name = "users_add_user")]
+[Description("添加一个用户信息...")]  // 见下文 Description 规范
+public Task<Result<string>> AddUser(
+    [Description("用户数据")] UserInfoDto userDto)
+{
+    return _invoker.RunInTransactionAsync(() =>
+        _invoker.CreateController<UsersController>().AddUser(userDto));
+}
+
+模式 C — Controller 有 [FromServices] 参数, 调用McpControllerInvoker 辅助类的GetService方法(通过HttpContext.RequestServices实现)
+[McpServerTool(Name = "users_xxx")]
+public Task<Result<string>> GetList(
+    [Description("...")] XxxDto userDto)
+{
+    IMemoryCache memoryCache = _invoker.GetService<IMemoryCache>()
+    return _invoker.RunInTransactionAsync(() =>
+        _invoker.CreateController<UsersController>()
+            .GetList(memoryCache, userDto));
+}
+
+4. 在 Startup.cs ConfigureServices中注册服务(需要IHttpContextAccesor, 前面注册过了这里就不需要AddHttpContextAccessor)
+services.AddHttpContextAccessor();
+services.AddScoped<McpControllerInvoker>();
+services.AddMcpServer()
+        .WithHttpTransport()          // HTTP 传输（远程 Agent 可访问）
+        .WithToolsFromAssembly();     // 扫描当前程序集所有 [McpServerToolType]
+
+5. Configure（或 Minimal API 的 endpoint 配置）：
+public void Configure(IApplicationBuilder app, ...)
+{
+    // ... 原有中间件（UseAuthentication / UseAuthorization 等）...
+    app.UseEndpoints(endpoints =>
+    {
+        endpoints.MapMcp("/mcpserver")
+                 .RequireAuthorization(new AuthorizeAttribute
+                 {
+                     AuthenticationSchemes = IdentityServerAuthenticationDefaults.AuthenticationScheme // "Bearer"
+                 });
+    });
+}
+
+### MCP Client - AI对话时加载MCP工具
+#r "nuget: ModelContextProtocol, 1.4.0"
+#r "nuget: Microsoft.Extensions.AI, 10.7.0"
+#r "nuget: Microsoft.Extensions.AI.OpenAI, 10.7.0"
+#r "nuget: OpenAI, 2.11.0"
+
+using System.ClientModel;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.AI;
+using ModelContextProtocol.Client;
+using OpenAI;
+using OpenAI.Chat;
+
+static string Env(string key, string def = "")
+{
+    var v = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Process) ?? Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Machine);
+    return string.IsNullOrWhiteSpace(v) ? def : v;
+}
+
+const bool useLocalAIServer = false; // true: 使用本地AI Server, false: 使用环境变量配置的远程AI Server
+
+string llmApiKey = useLocalAIServer ? "1" : Env("LLM_API_KEY");
+string llmBaseUrl = useLocalAIServer ? "http://localhost:11434/v1" : Env("LLM_BASE_URL");
+var llmModel = useLocalAIServer ? "deepseek-r1:7b" : Env("LLM_MODEL", "kimi-k2.6"); // deepseek-r1:7b phi3:latest
+
+var mcpEndpoint = "https://yourhost.com/mcp";
+var mcpToken = Env("MCP_TOKEN", "D8517DDF4340D8AE0240B308C6EFF78985427ECBB4924A62F76CB3F264F722C0");
+var skipCert = Env("MCP_SKIP_CERT", "true").Equals("true", StringComparison.OrdinalIgnoreCase);
+
+if (!useLocalAIServer && string.IsNullOrWhiteSpace(llmApiKey))
+{
+    Console.WriteLine("[FATAL] 请先设置环境变量 LLM_API_KEY(以及按需设置 LLM_BASE_URL / LLM_MODEL)。");
+    return;
+}
+
+#region 连接 MCP Server, 获取所有的Tools
+// ---------------- 连接 MCP Server 并拉取工具 ----------------
+Console.WriteLine($"==> 连接 MCP Server: {mcpEndpoint}");
+var handler = new HttpClientHandler();
+if (skipCert)
+{
+    handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
+}
+var mcpHttp = new HttpClient(handler, disposeHandler: true);
+var transportOptions = new HttpClientTransportOptions
+{
+    Endpoint = new Uri(mcpEndpoint),
+    AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = $"Bearer {mcpToken}" },
+    Name = "your-server-mcp",
+};
+var transport = new HttpClientTransport(transportOptions, mcpHttp, loggerFactory: null, ownsHttpClient: true);
+
+var mcpClient = await McpClient.CreateAsync(transport);
+
+// 从MCP Server获取所有工具
+var mcpTools = await mcpClient.ListToolsAsync();
+Console.WriteLine($"[OK]  已从 MCP Server 获取 {mcpTools.Count} 个工具:");
+
+foreach (var t in mcpTools.OrderBy(x => x.Name))
+{
+    Console.WriteLine($"      - {t.Name} {t.Description}: {t.JsonSchema}");
+}
+
+var llmTools = mcpTools.Select(t => (AITool)new SafeMcpTool(t, SanitizeJsonScheme(t.JsonSchema))).ToList();
+#endregion
+
+#region 创建 LLM 客户端
+Console.WriteLine($"\n==> 初始化 LLM: model={llmModel}, baseUrl={llmBaseUrl}");
+OpenAIClientOptions clientOptions = new()
+{
+    Endpoint = new Uri(llmBaseUrl),
+};
+
+// OpenAI.Chat; 创建底层ChatClient
+ChatClient rawClient = new(llmModel, new ApiKeyCredential(llmApiKey), clientOptions);
+// 转成 IChatClient，并启用自动工具调用
+IChatClient chatClient = rawClient
+    .AsIChatClient()
+    .AsBuilder()
+    .UseFunctionInvocation() // 关键: LLM 发出 tool call 时自动执行MCP工具, 否则 LLM 只会「说要调工具」, 不会真正执行
+    .Build();
+
+var chatOptions = new ChatOptions { Tools = llmTools }; // , Temperature = 1f
+#endregion
+
+#region 发送消息, 理想情况下 LLM 会调用 MCP 工具
+List<Microsoft.Extensions.AI.ChatMessage> messages = [
+    new(ChatRole.System, "你是一个助手。需要查数据或操作时，请使用可用工具。"),
+    new(ChatRole.User, "帮我查看一下当前系统有多少个数据库"),
+];
+Console.WriteLine("\n==> 发送测试问题...");
+ChatResponse response = await chatClient.GetResponseAsync(messages, chatOptions);
+Console.WriteLine($"\n[Assistant]\n{response.Text}");
+#endregion
+
+// 释放资源
+await mcpClient.DisposeAsync();
+chatClient.Dispose();
+
+
+static JsonElement SanitizeJsonScheme(JsonElement jsonSchema)
+{
+    var node = JsonNode.Parse(jsonSchema.GetRawText());
+    FixSchemaNode(node);
+    return JsonDocument.Parse(node.ToJsonString()).RootElement;
+}
+
+static void FixSchemaNode(JsonNode node)
+{
+	// 1(A). node是什么, node就是json对象中冒号(:)后面的"值部分", 可能是简单的值类型如: "object", 或者是对象如: "{...}"
+	// 2(A). 第一次调用, 传进来的就是整个json对象{"type": "object", "properties"..., "required": ["dto"]}
+	// 3(A). 第一次调用, 当然是一个对象, 转为obj
+	// 6(B). 递归进来, 必然是一个对象(5那里不是对象不会递归进来, 所以这里除非第一次传的不是对象而是一个简单的值, 这里肯定都是一个对象)
+	// 9(C). 递归进来(又), 同上肯定是对象
+	if (node is not JsonObject obj) return;
+	
+	// 4(A). 第一次调用, key有三个"type", "properties", "required", 没有"$ref"
+	// 7(B). 递归进来, key为dto的所有key多了一个description: "description", "type", "properties", 没有"$ref"
+	// 10(C). 递归进来(又) key两个"header", "having", 也没有"$ref"
+	// 12(G). 11.2递归进来{"$ref"..}符合条件(包含"$ref"), 把对象清空添加一个"type":"object"
+	if (obj.ContainsKey("$ref"))
+	{
+		obj.Clear();
+		obj["type"] = "object";
+	}
+	
+	// ["string","null"] -> "string"
+	if (obj["type"] is JsonArray types)
+	{
+		var primaryTypeValue = types.FirstOrDefault(x => x?.GetValue<string>() != "null")?.GetValue<string>() ?? "string";
+		obj["type"] = primaryTypeValue;
+	}
+
+	// properties 下每个字段必须是 schema 对象, 比如"properties": { "value": true } 不符合要求, "value"这个属性应该用一个schema描述改成 "value": { "type": "string" }
+	if (obj["properties"] is JsonObject props)
+	{
+		foreach (var key in props.Select(x => x.Key))
+		{
+			if (props[key] is not JsonObject)
+			{
+				props[key] = new JsonObject { ["type"] = "string" };
+			}
+		}
+	}
+
+	// 5(A). 为了挖掘到深层次的$ref, 需要递归处理, 所以这里遍历子项, 遍历key的好处是可以直接 obj["key"]={"type":"object"} 修改值(如果值是{"$ref"..}的话)
+	// 8(B). 继续挖掘
+	// 11(C). 继续挖掘
+	foreach (var key in obj.Select(o => o.Key))
+	{
+		// 5.1(A) 遍历第一次: key = "type", obj[key]="object"不是对象了, 无需处理什么
+		// 5.2(A) 遍历第二次: key = "properties", obj[key]={"dto": ...} 是对象, 处理对象的逻辑跟第一次处理整个json对象应该是一样的, 直接递归
+		// 5.3(A) 遍历第三次: key = "required" 同5.1 无需处理
+		// 8.1(B) 遍历第一次: key = "description", 值是字符串无需处理
+		// 8.2(B) 遍历第二次: key = "type" 无需处理
+		// 8.2(B) 遍历第三次: key = "properties", 递归值对象 child {"headers": ...,"having": ...}
+		// 11.1(C) 遍历第一次: key = "header", 递归值对象 child {"type": .., "items": ..}; (D)
+		// 		可以推理, 后续遍历items的key("type", "properties") (E)
+		//			=> 递归到"properties"的key("code", "value") (F)
+		//			=> 递归到"code"的key("type") (G)
+		// 		都无需处理
+		// 11.2(C) 遍历第二次: key = "having", 递归值对象 child {"type": .., "properties": ..} (D)
+		//		可以推理, 递归(F)node为{"filterItems": ...}, 然后这里遍历key只有一个"filterItems"
+		// 		可以推理, 递归(G)node为 child {"$ref"..}
+		if (obj[key] is JsonObject child)
+		{
+			FixSchemaNode(child);
+		}
+	}
+}
+
+class SafeMcpTool(AIFunction inner, JsonElement scheme) : AIFunction
+{
+    private readonly AIFunction _inner = inner;
+    private readonly JsonElement _scheme = scheme;
+
+    public override string Name => _inner.Name;
+    public override string Description => _inner.Description;
+    public override JsonElement JsonSchema => _scheme;
+    public override JsonElement? ReturnJsonSchema => _inner.ReturnJsonSchema;
+
+    protected override ValueTask<object> InvokeCoreAsync(AIFunctionArguments arguments, CancellationToken cancellationToken)
+    {
+        return _inner.InvokeAsync(arguments, cancellationToken);
+    }
+}

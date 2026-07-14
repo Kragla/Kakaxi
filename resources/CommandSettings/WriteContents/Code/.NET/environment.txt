@@ -1,0 +1,64 @@
+### 读取环境变量 (优先级"应用" > "用户" > "系统")
+string value = Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Process) ?? Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.User) ?? Environment.GetEnvironmentVariable(key, EnvironmentVariableTarget.Machine);
+
+
+
+### 获取当前运行时版本
+System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription
+
+
+
+
+### 应用指标 - 获取可用、最大线程
+// 获取当前可用、最大 Worker / IO 线程
+ThreadPool.GetAvailableThreads(out int availWorker, out int availIo);
+ThreadPool.GetMaxThreads(out int maxWorker, out int maxIo);
+ThreadPool.GetMinThreads(out int minWorker, out int minIo);
+int activeWorker = maxWorker - availWorker;
+int activeIo = maxIo - availIo;
+Console.WriteLine($1quot;【线程池监控】");
+Console.WriteLine($1quot;Worker：活跃={activeWorker} 可用={availWorker} 最大={maxWorker} 最小={minWorker}");
+Console.WriteLine($1quot;IOCP：活跃={activeIo} 可用={availIo} 最大={maxIo}");
+
+
+
+
+### 应用指标 -  获取线程池待处理队列长度 (核心瓶颈指标)
+long pending = ThreadPool.PendingWorkItemCount;
+long completed = ThreadPool.CompletedWorkItemCount;
+Console.WriteLine($1quot;排队任务数：{pending} 累计完成：{completed}");
+
+
+
+
+### 应用指标 -  全局捕获未观测异步异常 (失火任务监控)
+// 程序入口注册一次
+TaskScheduler.UnobservedTaskException += (sender, args) => {
+    // 上报监控、日志告警
+    Console.WriteLine($1quot;未观测异步异常：{args.Exception}");
+    args.SetObserved(); // 标记已观测，防止进程崩溃
+};
+
+
+
+
+### 应用指标 -  封装定时埋点上报 (后台服务定时输出指标)
+// BackgroundService 中定时采集线程池指标上报监控系统
+async Task CollectThreadPoolMetric(CancellationToken token) {
+    using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+    while (await timer.WaitForNextTickAsync(token)) {
+        ThreadPool.GetAvailableThreads(out int availW, out int availIO);
+        ThreadPool.GetMaxThreads(out int maxW, out int maxIO);
+        long pending = ThreadPool.PendingWorkItemCount;
+        long complete = ThreadPool.CompletedWorkItemCount;
+        // 上报Prometheus/日志/监控平台
+        ReportMetric("threadpool.worker.active", maxW - availW);
+        ReportMetric("threadpool.io.active", maxIO - availIO);
+        ReportMetric("threadpool.pending.count", pending);
+        ReportMetric("threadpool.completed.total", complete);
+        // 告警判断：队列积压超过阈值
+        if (pending > 100) {
+            SendAlert("线程池任务队列大量积压！");
+        }
+    }
+}

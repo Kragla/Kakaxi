@@ -1,4 +1,4 @@
-### idoc identityserver4 token 获取token - client_credentials
+### identityserver4 token 获取token - client_credentials
 using HttpClient client = new();
 string mediaType = "application/x-www-form-urlencoded";
 string bodyContent = "client_id=Xxx80A&client_secret=&grant_type=client_credentials";
@@ -8,12 +8,19 @@ var tokenInfo = await response.Content.ReadAsStringAsync();
 tokenInfo.Dump();
 
 
-### idoc identityserver4 token 校验token 查询token Scops Expire等详情
+### identityserver4 token 校验token 查询token Scops Expire等详情
 var accessToken = context.HttpContext.GetTokenAsync("access_token").GetAwaiter().GetResult();
 string identityServerBaseUrl = _configuration.GetValue<string>("Swagger:IdentityServerBaseUrl");
 string apiName = _configuration.GetValue<string>("Swagger:OidcApiName");
 string apiSecret = _configuration.GetValue<string>("Swagger:ApiSecret");
-var disco = _httpClient.GetDiscoveryDocumentAsync(identityServerBaseUrl).GetAwaiter().GetResult();
+var disco = _httpClient.GetDiscoveryDocumentAsync(new DiscoveryDocumentRequest()
+{
+    Address = identityServerBaseUrl,
+    Policy = new DiscoveryPolicy()
+    {
+        RequireHttps = false
+    }
+}).GetAwaiter().GetResult();
 // /connect/introspect
 var result = _httpClient.IntrospectTokenAsync(new TokenIntrospectionRequest
 {
@@ -325,6 +332,8 @@ builder.Services.AddAuthentication(options =>
     options.CacheDuration = TimeSpan.FromMinutes(10);
     options.ClientId = apiName;
     options.ClientSecret = "secret";
+    // 允许 HTTP，与 JwtBearer 保持一致
+    options.DiscoveryPolicy.RequireHttps = false;
 });
 
 

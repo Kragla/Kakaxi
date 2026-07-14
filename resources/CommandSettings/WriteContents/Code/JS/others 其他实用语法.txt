@@ -1,0 +1,23 @@
+### object 对象操作 - 遍历对象属性
+const keys = [];
+for (var key in obj) {
+    if (obj.hasOwnProperty(key)) {
+        keys.push(key);
+    }
+}
+
+### object 对象操作 - 对象数组arr根据属性orderNo升序排序
+arr.sort((item1, item2) => item1['orderNo'] > item2['orderNo'] ? 1 : -1);
+
+### generator yield    for await...of
+// async generator - 支持异步
+async function* asyncNumbers() {
+    yield await Promise.resolve(1);
+    yield await Promise.resolve(2);
+    yield await Promise.resolve(3);
+}
+
+// 必须用 for await...of 消费
+for await (const n of asyncNumbers()) {
+    console.log(n);  // 1, 2, 3
+}

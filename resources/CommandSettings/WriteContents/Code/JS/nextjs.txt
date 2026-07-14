@@ -1,0 +1,474 @@
+### 1. 创建nextjs项目
+npx create-next-app@latest ./ --typescript --tailwind --app --src-dir --import-alias "@/*"
+
+### 2. 安装开发辅助工具: react-dev-inspector, 可以从页面元素直接跳转到代码编辑器对应的代码位置
+pnpm add react-dev-inspector
+
+### 3. 在代码中使用react-dev-inspector(只在开发环境)
+// 1. 导入
+import { Inspector } from 'react-dev-inspector';
+// 2. 获取环境
+const isDev = process.env.NODE_ENV === 'development';
+// 3. 在body元素下添加
+{isDev && <Inspector />}
+
+### 4. 初始化shadcn
+npx shadcn@latest init
+
+### 5. 安装常用shadcn组件 - 布局所需要的
+npx shadcn add button scroll-area card badge dropdown-menu input separator
+
+### 6. 安装图标库 lucide-react
+pnpm add lucide-react
+
+### 7. Home组件(src/app/page.tsx)指定主页(路由) - /dashboard
+// Next.js 指令，标记这是一个客户端组件
+// 因为使用了 useEffect 和 useRouter，必须在客户端运行
+// 必须放在文件第一行
+'use client'
+
+import { useEffect } from "react";              // React 副作用 Hook, 在组件渲染后执行副作用(如跳转)
+import { useRouter } from "next/navigation";    // nextjs 路由导航, 获取路由实例, 编程式导航
+
+export default function Home() {
+  const router = useRouter(); // 获取路由实例
+  // 组件挂载到DOM后执行
+  useEffect(() => {
+    // 跳转到dashboard页面, 会添加历史记录
+    router.push('/dashboard');
+  }, [router]) // 依赖数组, router变化时重新执行
+  return (
+    <!--垂直水平居中-->
+    <div className="flex h-screen items-center justify-center">
+      <div className="text-center">
+        <!--animate-spin tailwind旋转动画; rounded-full: 圆形; border-b-2:底部边框, 主题色; -->
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto" />
+        <!--text-muted-foreground 次要文字颜色-->
+        <p className="mt-4 text-muted-foreground">正在跳转...</p>
+      </div>
+    </div>
+  );
+}
+
+### 8. 添加/dashboard页面
+# 1. 创建目录
+mkdir -p src/app/dashboard
+
+# 2. 创建 page.tsx 文件
+cat > src/app/dashboard/page.tsx << 'EOF'
+import DashboardLayout from "@/components/dashboard/layout"
+
+export default function Dashboard() {
+    return (
+        <DashboardLayout>
+            <h1>dashboard layout content</h1>
+        </DashboardLayout>
+    );
+}
+EOF
+
+### 9. 添加布局组件 - compoments/dashboard/layout
+# 创建目录
+mkdir -p src/components/dashboard
+
+# 创建 Layout 组件
+cat > src/components/dashboard/layout.tsx << 'EOF'
+'use client'
+
+import { Header } from "./header";
+import React, { useEffect } from "react";
+
+export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-background">
+      <Header />
+      {children}
+    </div>
+  );
+}
+EOF
+
+
+### 10. 添加组件 - compoments/dashboard/header
+# 创建 Header 组件
+cat > src/components/dashboard/header.tsx << 'EOF'
+'use client';
+
+import { Bell, Search, User } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge'
+// Trigger触发按钮 Content:下拉内容容器 Label:标题/标签 Item:可点击选项 Separator:分隔线
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+
+export function Header() {
+return (
+    <header className='sticky top-0 h-16 flex items-center gap-4 bg-gackground px-6'>
+        {/* 面包屑 */}
+        <div className='flex items-center text-sm'>
+            <span className='text-muted-foreground'>首页</span>
+            <span className='text-muted-foreground'>/</span>
+            <span className='font-medium'>仪表盘</span>
+        </div>
+        {/* flex-1 将左右内容推向两边, 自己占据中间所有空间 */}
+        <div className='flex-1' />
+        {/* 搜索框 hidden md:flex响应式:手机隐藏,平板/PC显示; relative:让搜索框相对它绝对定位; pl-9:输入框左内边距,给图标留空间 */}
+        <div className='hidden md:flex items-center gap-2'>
+            <div className='relative'>
+                <Search className='absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground' />
+                <Input type='search' placeholder='搜索...' className='w-64 pl-9' />
+            </div>
+        </div>
+
+        {/* 操作 */}
+        <div className='flex items-center gap-2'>
+            {/* 主题切换 */}
+            <DropdownMenu>
+                {/* 触发器 asChild:让Trigger使用子元素(Button)作为触发器, 避免嵌套按钮 */}
+                <DropdownMenuTrigger asChild>
+                    {/* relative:让内部的小红点徽章绝对定位在铃铛图标的右上角 */}
+                    <Button variant="ghost" size="icon" className='relative'>
+                        <Bell className='h-5 w-5' />
+                        {/* 显示未读消息3 */}
+                        <Badge className='absolute -top-1 -right-1 h-5 w-5 rounded-full justify-center text-xs'>
+                            3
+                        </Badge>
+                    </Button>
+                </DropdownMenuTrigger>
+
+                <DropdownMenuContent align='end' className='w-80'>
+                    <DropdownMenuLabel>通知</DropdownMenuLabel>
+
+                    {/* 通知列表 */}
+                    <DropdownMenuItem>
+                        <div className='flex flex-col gap-1'>
+                            <span className='font-medium'>新注册用户</span>
+                            <span className='text-xs text-muted-foreground'>用户张三刚刚注册了账号</span>
+                        </div>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem>
+                        <div className='flex flex-col gap-1'>
+                            <span className='font-medium'>系统更新</span>
+                            <span className='text-xs text-muted-foreground'>系统已经更新到最新版本</span>
+                        </div>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuSeparator />
+
+                    <DropdownMenuItem>
+                        <div className='justify-center text-sm'>
+                            查看全部通知
+                        </div>
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+
+            {/* User Menu */}
+            <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon">
+                <User className="h-5 w-5" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+                <DropdownMenuLabel>
+                <div className="flex flex-col">
+                    <span className="text-sm font-medium">{'张三'}</span>
+                    <span className="text-xs text-muted-foreground">
+                    {'zhangsan@example.com'}
+                    </span>
+                </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem>个人资料</DropdownMenuItem>
+                <DropdownMenuItem>账户设置</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive">
+                退出登录
+                </DropdownMenuItem>
+            </DropdownMenuContent>
+            </DropdownMenu>
+        </div>
+    </header>
+);
+}
+EOF
+
+
+### 11. 切换主题
+# 1. 安装依赖
+npm install next-themes
+
+# 2. 创建文件： src/components/theme-provider.tsx
+cat > src/components/dashboard/theme-provider.tsx << 'EOF'
+'use client';
+
+import * as React from 'react';
+import { ThemeProvider as NextThemesProvider } from 'next-themes';
+
+export function ThemeProvider({
+children,
+...props
+}: React.ComponentProps<typeof NextThemesProvider>) {
+return <NextThemesProvider {...props}>{children}</NextThemesProvider>;
+}
+EOF
+
+# 3. 创建 ThemeToggle 组件: src/components/theme-toggle.tsx
+cat > src/components/dashboard/theme-toggle.tsx << 'EOF'
+'use client';
+
+import * as React from 'react';
+import { Moon, Sun, Monitor } from 'lucide-react';
+import { useTheme } from 'next-themes';
+
+import { Button } from '@/components/ui/button';
+import {
+DropdownMenu,
+DropdownMenuContent,
+DropdownMenuItem,
+DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+
+export function ThemeToggle() {
+const { setTheme } = useTheme();
+
+return (
+    <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon">
+        <Sun className="h-[1.2rem] w-[1.2rem] rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
+        <Moon className="absolute h-[1.2rem] w-[1.2rem] rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
+        <span className="sr-only">切换主题</span>
+        </Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => setTheme('light')}>
+        <Sun className="mr-2 h-4 w-4" />
+        <span>浅色模式</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setTheme('dark')}>
+        <Moon className="mr-2 h-4 w-4" />
+        <span>深色模式</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setTheme('system')}>
+        <Monitor className="mr-2 h-4 w-4" />
+        <span>跟随系统</span>
+        </DropdownMenuItem>
+    </DropdownMenuContent>
+    </DropdownMenu>
+);
+}
+EOF
+
+# 4. 修改根布局 layout.tsx
+# 修改文件： src/app/layout.tsx
+# 在 html 标签上添加 suppressHydrationWarning 属性（防止主题切换时的 hydration 警告）：
+# <html lang="zh" suppressHydrationWarning>
+# 然后用 ThemeProvider 包裹 body 内的内容：
+# <ThemeProvider attribute="class" defaultTheme="system" enableSystem>
+# {children}
+# </ThemeProvider>
+
+# 5. 在 Header 中使用 ThemeToggle
+# 修改文件： src/components/dashboard/header.tsx
+# 在合适的位置引入并使用：
+# import { ThemeToggle } from '@/components/theme-toggle';
+# // ... 其他代码
+#  <div className="flex items-center gap-2">
+#    <ThemeToggle />  {/* ← 添加在这里 */}
+#    {/* 其他按钮... */}
+#  </div>
+
+### 12. sidebar 左侧菜单 @/components/dashboard/sidebar.tsx
+# 1. 添加文件: @/components/dashboard/sidebar.tsx
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import {
+  LayoutDashboard,
+  Users,
+  Settings,
+  Menu,
+  X,
+  ChevronDown,
+  ChevronRight,
+  Shield,
+  Calendar
+} from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { useState } from 'react';
+
+interface MenuItem {
+  name: string;
+  href?: string;
+  icon: any;
+  children?: MenuItem[];
+}
+
+const navigation: MenuItem[] = [
+  { name: '仪表盘', href: '/dashboard', icon: LayoutDashboard },
+  {
+    name: '活动管理',
+    icon: Calendar,
+    children: [
+      { name: '活动列表', href: '/dashboard/activities', icon: Calendar },
+    ],
+  },
+  {
+    name: '系统管理',
+    icon: Shield,
+    children: [
+      { name: '用户管理', href: '/dashboard/users', icon: Users },
+      { name: '系统设置', href: '/dashboard/settings', icon: Settings },
+    ],
+  },
+];
+
+export function Sidebar() {
+  const pathname = usePathname();
+  const [isCollapsed, setIsCollapsed] = useState(false);
+  const [expandedMenus, setExpandedMenus] = useState<Set<string>>(new Set(['活动管理', '系统管理']));
+
+  const toggleMenu = (menuName: string) => {
+    setExpandedMenus((prev) => {
+      const newSet = new Set(prev);
+      if (newSet.has(menuName)) {
+        newSet.delete(menuName);
+      } else {
+        newSet.add(menuName);
+      }
+      return newSet;
+    });
+  };
+
+  const renderMenuItem = (item: MenuItem, level: number = 0) => {
+    const hasChildren = item.children && item.children.length > 0;
+    const isActive = item.href === pathname;
+    const isExpanded = expandedMenus.has(item.name);
+
+    if (hasChildren) {
+      return (
+        <div key={item.name}>
+          {/* Parent Menu Item */}
+          <div
+            className={cn(
+              'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer',
+              'text-muted-foreground hover:bg-muted hover:text-foreground'
+            )}
+            onClick={() => toggleMenu(item.name)}
+            style={{ paddingLeft: `${level * 12 + 12}px` }}
+          >
+            <item.icon className="h-5 w-5 flex-shrink-0" />
+            <span className="flex-1">{item.name}</span>
+            <span className="ml-auto">
+              {isExpanded ? (
+                <ChevronDown className="h-4 w-4" />
+              ) : (
+                <ChevronRight className="h-4 w-4" />
+              )}
+            </span>
+          </div>
+
+          {/* Sub Menu */}
+          {isExpanded && (
+            <div className="mt-1 space-y-1">
+              {item.children?.map((child) => renderMenuItem(child, level + 1))}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <Link
+        key={item.name}
+        href={item.href || '#'}
+        className={cn(
+          'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+          isActive
+            ? 'bg-primary text-primary-foreground'
+            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+        )}
+        style={{ paddingLeft: `${level * 12 + 12}px` }}
+      >
+        <item.icon className="h-5 w-5 flex-shrink-0" />
+        <span>{item.name}</span>
+      </Link>
+    );
+  };
+
+  return (
+    <>
+      {/* Mobile Menu Button */}
+      <div className="lg:hidden fixed top-4 left-4 z-50">
+        <Button
+          variant="outline"
+          size="icon"
+          onClick={() => setIsCollapsed(!isCollapsed)}
+        >
+          {isCollapsed ? <Menu className="h-5 w-5" /> : <X className="h-5 w-5" />}
+        </Button>
+      </div>
+
+      {/* Sidebar */}
+      <aside
+        className={cn(
+          'fixed left-0 top-0 z-40 h-screen w-64 border-r bg-background transition-transform duration-300 ease-in-out lg:translate-x-0',
+          isCollapsed ? '-translate-x-full' : 'translate-x-0'
+        )}
+      >
+        <div className="flex h-full flex-col">
+          {/* Logo */}
+          <div className="flex h-16 items-center border-b px-6">
+            <Link href="/dashboard" className="flex items-center space-x-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
+                <span className="text-lg font-bold text-primary-foreground">A</span>
+              </div>
+              <span className="text-lg font-semibold">Admin Pro</span>
+            </Link>
+          </div>
+
+          {/* Navigation */}
+          <ScrollArea className="flex-1 px-3 py-4">
+            <nav className="space-y-1">
+              {navigation.map((item) => renderMenuItem(item))}
+            </nav>
+          </ScrollArea>
+
+          {/* User Section */}
+          <div className="border-t p-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted">
+                <span className="text-sm font-medium">AD</span>
+              </div>
+              <div className="flex-1">
+                <p className="text-sm font-medium">管理员</p>
+                <p className="text-xs text-muted-foreground">admin@example.com</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+# 2. 修改 @/components/dashboard/layout.tsx 在布局组件中添加sidebar组件
+import Header from "./header";
+import { Sidebar } from "./sidebar";
+
+export default function DashboardLayout() {
+    return (
+        <div className="min-h-screen bg-background">
+            <Sidebar />
+            <div className="lg:pl-64">
+                <Header />
+            </div>
+        </div>
+    );
+}

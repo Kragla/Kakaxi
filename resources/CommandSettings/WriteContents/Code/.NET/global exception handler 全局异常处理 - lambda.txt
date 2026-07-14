@@ -1,29 +1,70 @@
-//var app = builder.Build();
-if (!app.Environment.IsDevelopment())
+public void Configure(IApplicationBuilder app, IWebHostEnvironment env)
 {
-    app.UseExceptionHandler(exceptionHandlerApp =>
+    ...
+    UseExceptionHandler(app);
+
+    app.UseEndpoints(endpoints =>
     {
-        exceptionHandlerApp.Run(async context =>
+        endpoints.MapControllers();
+    });
+}
+
+private static void UseExceptionHandler(IApplicationBuilder app)
+{
+    app.UseExceptionHandler(appBuilder =>
+    {
+        appBuilder.Run(async context =>
         {
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            context.Response.StatusCode = StatusCodes.Status200OK;
+            context.Response.ContentType = "application/json";
+            var exceptionHandlerPathFeature = context.Features.Get<IExceptionHandlerPathFeature>();
 
-            // using static System.Net.Mime.MediaTypeNames;
-            context.Response.ContentType = Text.Plain;
+            var error = exceptionHandlerPathFeature?.Error;
+            var path = exceptionHandlerPathFeature?.Path;
+            string msg = error is null ? "出错了请稍后再试" : error.Message;
 
-            await context.Response.WriteAsync("An exception was thrown.");
+            await context.Response.WriteAsync($"{{ \"code\": 9, \"data\": \"\", \"message\": \"{msg}\", \"httpRequestId\": \"{Activity.Current?.Id ?? context?.TraceIdentifier}\" }}");
 
-            var exceptionHandlerPathFeature =
-                context.Features.Get<IExceptionHandlerPathFeature>();
-
-            if (exceptionHandlerPathFeature?.Error is FileNotFoundException)
+            #region 记录日志
+            Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} 程序异常({path}): {error}");
+            var user = context.User;
+            if (user is not null)
             {
-                await context.Response.WriteAsync(" The file was not found.");
+                var claims = user.Claims;
+                foreach (var c in claims)
+                {
+                    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Logging On ActionExecuted Exception From User: {c.Type} - {c.Value}");
+                }
+                var token = context.Request.Headers["Authorization"].FirstOrDefault()?.Replace("Bearer ", "");
+                Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Logging On ActionExecuted Exception From User: access_token - {token}");
+            }
+            // 记录查询参数
+            foreach (var item in context.Request.Query)
+            {
+                Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Logging On ActionExecuted From Query: {item.Key} - {item.Value}");
             }
 
-            if (exceptionHandlerPathFeature?.Path == "/")
+            if (context.Request.HasFormContentType)
             {
-                await context.Response.WriteAsync(" Page: Home.");
+                // FromForm 读取表单数据
+                foreach (var item in context.Request.Form)
+                {
+                    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Logging On ActionExecuted From Form: {item.Key} - {item.Value}");
+                }
             }
+            else
+            {
+                // 最常见的Api参数: Post请求, 默认是FromBody参数(json参数)
+                if (context.Request.Body.CanSeek)
+                {
+                    context.Request.Body.Position = 0;
+                    using StreamReader reader = new(context.Request.Body);
+                    var body = await reader.ReadToEndAsync();
+                    Console.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} Logging On ActionExecuted From Body: {body}");
+                    context.Request.Body.Position = 0;
+                }
+            }
+            #endregion
         });
     });
 }

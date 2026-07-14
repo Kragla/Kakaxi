@@ -1,0 +1,59 @@
+### 创建a标签下载
+// 下载文件
+// @click="handleDownloadFile(record.urlPath)"
+function handleDownloadFile(filePath: string) {
+  if (!filePath) return;
+  
+  const accessStore = useAccessStore();
+  const token = accessStore.accessToken || '';
+  const downloadUrl = `/Xxx/${filePath}?access_token=${encodeURIComponent(token)}`;
+  
+  // 创建一个 a 标签来触发下载
+  const link = document.createElement('a');
+  link.href = downloadUrl;
+  link.target = '_blank';
+  link.download = getFileNameFromPath(filePath);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+
+### fetch异步下载 无闪烁
+const exporting = ref(false);
+
+async function handleExport() {
+  exporting.value = true;
+  try {
+    const params: { param1?: string; param2?: number } = {};
+    if (param1.value) params.param1 = param1.value;
+    if (param2.value) params.param2 = param2.value;
+
+    const downloadUrl = await GetExcelUri(params);
+    if (!downloadUrl) {
+      message.error('导出失败');
+      return;
+    }
+    // 用 fetch 下载 blob，无页面跳转闪烁
+    const response = await fetch(downloadUrl);
+    if (!response.ok) {
+      message.error('下载文件失败');
+      return;
+    }
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = '报名数据.xlsx';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(blobUrl);
+    message.success('导出成功');
+  } catch {
+    message.error('导出失败');
+  } finally {
+    exporting.value = false;
+  }
+}

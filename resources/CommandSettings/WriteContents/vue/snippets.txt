@@ -81,3 +81,5 @@ const onKeyup = (e) => {
     }
 }
 
+### 获取配置 config 环境变量 .env import.meta.env...
+const baseUrl = import.meta.env.BASE_URL || '/';
