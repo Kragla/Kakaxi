@@ -25,6 +25,7 @@ policy, hooks, and lifecycle controls on top.
 """
 
 import os
+from pathlib import Path
 import subprocess
 import logging
 
@@ -36,36 +37,61 @@ from dotenv import load_dotenv
 load_dotenv(override=True)
 
 logger = logging.getLogger(__name__)
+WORKDIR = Path.cwd()
+print(f"Working directory: {WORKDIR}")
 # ANTHROPIC_BASE_URL:   目前是 https://api.kimi.com/coding/, 必须包月, 暂不可用; 也可以改成https://www.packyapi.com
 # LLM_BASE_URL:         目前是 https://api.moonshot.cn/v1, 按量(按Token消耗从充值的余额中扣取费用, 不会过期), 但是不支持ANTHROPIC协议
 BASE_URL = os.getenv("ANTHROPIC_BASE_URL")
 AUTH_TOKEN = os.environ["ANTHROPIC_AUTH_TOKEN"]
 MODEL = "deepseek-v4-pro"
 
+class TodoManager:
+    def __init__(self):
+        self.items = []
+
+
+    def update(self, items: list) -> str:
+        if len(items) > 20:
+            raise ValueError("最多只能同时执行20个任务")
+        validated, in_process_count = [], 0
+        for i, item in enumerate(items):
+            text = str(item.get("text", "")).strip()
+            status = str(item.get("status", "pending")).lower()
+            item_id = str(item.get("id", str(i + 1)))
+            if not text:
+                raise ValueError(f"任务 {item_id} 的 text 不能为空")
+            if status not in ("pending", "in_process", "done"):
+                raise ValueError(f"任务 {item_id} 的 status 必须是 'pending', 'in_process' 或 'done'")
+            if status == "in_process":
+                in_process_count += 1
+            validated.append({"id": item_id, "text": text, "status": status})
+        
+        if in_process_count > 1:
+            raise ValueError("同一时间只能执行一个任务")
+        self.items = validated
+        return self.render()
+
+    
+    def render(self) -> str:
+        if not self.items:
+            return "当前没有任务"
+        lines = []
+        for item in self.items:
+            maker = "✅" if item["status"] == "done" else ("⏳" if item["status"] == "in_process" else "📝")
+            lines.append(f"{maker} [{item['id']}] {item['text']}")
+        done = sum(1 for t in self.items if t["status"] == "done")
+        lines.append(f"\n总任务数: {len(self.items)}, 已完成: {done}, 待处理: {len(self.items) - done}")
+        return "\n".join(lines)
+
 client = Anthropic(base_url=BASE_URL, auth_token=AUTH_TOKEN)
 
 SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
 
-TOOLS = [{
-    "name": "bash",
-    "description": "Run a shell command.",
-    "input_schema": {
-        "type": "object",
-        "properties": {"command": {"type": "string"}},
-        "required": ["command"],
-    },
-}, {
-    "name": "write_file",
-    "description": "Write content to a file. When writing to a file, do not use bash commands to write the file, use this tool instead.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "path": {"type": "string"},
-            "content": {"type": "string"}
-        },
-        "required": ["path", "content"],
-    },
-}]
+def safe_path(p: str) -> Path:
+    path = (WORKDIR / p).resolve()
+    if not path.is_relative_to(WORKDIR):
+        raise ValueError(f"Path escapes workspace: {p}")
+    return path
 
 
 def run_bash(command: str) -> str:
@@ -82,15 +108,120 @@ def run_bash(command: str) -> str:
 
 def write_file(path: str, content: str) -> str:
     try:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
-        return f"File written: {path}"
+        fp = safe_path(path)
+        fp.parent.mkdir(parents=True, exist_ok=True)
+        # with open(path, "w", encoding="utf-8") as f:
+        #     f.write(content)
+        # return f"File written: {path}"
+        fp.write_text(content)
+        return f"Wrote {len(content)} bytes({path})"
     except Exception as e:
         return f"Error writing file {path}: {e}"
 
 
+def read_file(path: str, limit: int = None) -> str:
+    try:
+        lines = safe_path(path).read_text().splitlines()
+        if limit and limit < len(lines):
+            lines = lines[:limit] + [f"... ({len(lines) - limit} more)"]
+        return "\n".join(lines)[:50000]
+    except Exception as e:
+        return f"Error: {e}"
+    
+
+def edit_file(path: str, old_text: str, new_text: str) -> str:
+    try:
+        fp = safe_path(path)
+        content = fp.read_text()
+        if old_text not in content:
+            return f"Error: Text not found in {path}"
+        fp.write_text(content.replace(old_text, new_text, 1))
+        return f"Edited {path}"
+    except Exception as e:
+        return f"Error: {e}"
+    
+
+TOOLS = [
+    {
+        "name": "bash",
+        "description": "Run a shell command.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "command": {"type": "string"}
+            },
+            "required": ["command"]
+        }
+    },
+    {
+        "name": "read_file",
+        "description": "Read file contents.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "limit": {"type": "integer"}
+            },
+            "required": ["path"]
+        }
+    },
+    {
+        "name": "write_file", "description": "Write content to file.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "content": {"type": "string"}}, "required": ["path", "content"]
+        }
+    },
+    {
+        "name": "edit_file", "description": "Replace exact text in file.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string"},
+                "old_text": {"type": "string"},
+                "new_text": {"type": "string"}},
+                "required": ["path", "old_text", "new_text"]
+            }
+        },
+    {
+        "name": "todo", "description": "Update task list. Track progress on multi-step tasks.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "text": {"type": "string"},
+                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed"]}
+                        },
+                        "required": ["id", "text", "status"]
+                    }
+                }
+            },
+            "required": ["items"]
+        }
+    },
+]
+
+TOOL_HANDLERS = {
+    "bash":       lambda **kw: run_bash(kw["command"]),
+    "read_file":  lambda **kw: read_file(kw["path"], kw.get("limit")),
+    "write_file": lambda **kw: write_file(kw["path"], kw["content"]),
+    "edit_file":  lambda **kw: edit_file(kw["path"], kw["old_text"], kw["new_text"]),
+    "todo":       lambda **kw: TODO.update(kw["items"]),
+}
+
+TODO = TodoManager()
+
+
 # -- The core pattern: a while loop that calls tools until the model stops --
 def agent_loop(messages: list):
+    rounds_since_todo = 0
     while True:
         response = client.messages.create(model=MODEL, system=SYSTEM, messages=messages, tools=TOOLS, max_tokens=8000,)
         # Append assistant turn
@@ -103,16 +234,19 @@ def agent_loop(messages: list):
         # 模型回答的内容是一个列表, 每个元素的type标记了该回答内容的类型, type值可能表示模型需要使用一个工具(type="tool_use")或仅代表模型的思考内容(type="thinking")
         for block in response.content:
             if block.type == "tool_use":
-                if block.name == "bash":
-                    print(f"\033[33m$ {block.input['command']}\033[0m")
-                    output = run_bash(block.input["command"])
-                    print(output[:200])
-                    results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
-                elif block.name == "write_file":
-                    print(f"\033[33m$ write_file {block.input['path']}\033[0m")
-                    output = write_file(block.input["path"], block.input["content"])
-                    print(output)
-                    results.append({"type": "tool_result", "tool_use_id": block.id, "content": output})
+                handler = TOOL_HANDLERS.get(block.name)
+                try:
+                    output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
+                except Exception as e:
+                    output = f"Error: {e}"
+                print(f"> {block.name}:")
+                print(str(output)[:200])
+                results.append({"type": "tool_result", "tool_use_id": block.id, "content": str(output)})
+                if block.name == "todo":
+                    used_todo = True
+        rounds_since_todo = 0 if used_todo else rounds_since_todo + 1
+        if rounds_since_todo >= 3:
+            results.append({"type": "text", "text": "<reminder>Update your todos.</reminder>"})
         messages.append({"role": "user", "content": results})
 
 
@@ -133,3 +267,4 @@ if __name__ == "__main__":
                 if hasattr(block, "text"):
                     print(block.text)
         print()
+
