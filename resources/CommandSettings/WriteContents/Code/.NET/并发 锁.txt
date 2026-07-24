@@ -126,11 +126,6 @@ namespace Redis
         {
             try
             {
-                //expireTimeSeconds = expireTimeSeconds > 20 ? 10 : expireTimeSeconds;
-                //var data = TimeSpan.FromSeconds(expireTimeSeconds);
-                //var token = Environment.MachineName;              
-                //bool lockflag = CacheRedis.LockTake(key, Thread.CurrentThread.ManagedThreadId, TimeSpan.FromSeconds(expireTimeSeconds));
-
                 bool lockflag = CacheRedis.LockTake(key, values, TimeSpan.MaxValue);
                 if (!lockflag)
                 {
@@ -219,6 +214,33 @@ public static void Alternative()
 
 
 ### Redis 配额计数器 防止添加数据超额 - Redis脚本 StackExchange
+原理(比如还剩一个名额):
+                       还剩 1 个名额，A、B 同时提交
+                                     │
+                                  2 个并发
+                                     │
+           ┌─────────────────────────────────────────────────────────────┐
+           ▼                                                             ▼
+     【普通 DB 版】                                              【Redis 配额版】
+           │                                                              │
+   ┌───────┴───────┐                                              ┌───────┴───────┐
+   ▼               ▼                                              ▼               ▼
+   A               B                                              A               B
+   │               │                                              │               │
+   ▼               ▼                                              ▼               ▼
+SELECT          SELECT                                      Lua 扣名额        Lua 扣名额
+count=99        count=99                                    (原子串行)        (原子串行)
+   │               │                                              │               │
+   ▼               ▼                                              ▼               ▼
+还有 1 个 ✅    还有 1 个 ✅                                  1→0 占成功 ✅      val=0 失败 ❌
+   │               │                                              │               │
+   ▼               ▼                                              ▼               ▼
+INSERT          INSERT                                       INSERT           返回「已满」
+   │               │                                       (可慢，无妨)        (不进 DB)
+   └───────┬───────┘                                              │
+           ▼                                                      ▼
+  有效记录 = 101 ❌ 超卖                                   有效记录 = 100 ✅
+
 前提: Startup中注册IConnectionMultiplexer
 string redisConn = configuration["Redis"];
 if (!string.IsNullOrEmpty(redisConn))
@@ -233,7 +255,6 @@ if (!string.IsNullOrEmpty(redisConn))
   {MAX_QUOTA_FIELD}  - 父实体上的上限字段
   {COUNT_FIELD}      - 父实体上的当前数量字段
   {COUNT_FILTER}     - 统计有效记录时的 Where 条件
-  {QUOTA_TTL}        - Redis key 过期秒数
 using FreeSql;
 using StackExchange.Redis;
 using System;
@@ -296,13 +317,44 @@ redis.call('SETEX', KEYS[1], tonumber(ARGV[2]), ARGV[1])
 return redis.call('DECR', KEYS[1])
 ";
 
+        /// 仅当 key 存在才 +1；不存在返回 0（避免 INCR 造出 key=1）
+        private const string LUA_RELEASE = @"
+if redis.call('EXISTS', KEYS[1]) == 1 then
+    return redis.call('INCR', KEYS[1])
+end
+return 0
+";
+        /// 按 DB 重算剩余并写入（Cancel 时 key 已过期用 ARGV[1]=remaining, ARGV[2]=ttl）
+        private const string LUA_SYNC = @"
+redis.call('SETEX', KEYS[1], tonumber(ARGV[2]), ARGV[1])
+return tonumber(ARGV[1])
+";
+        
+        /// <summary>
+        /// 统计占用配额的有效 {TARGET} 记录（默认用主 ORM）
+        /// </summary>
+        private ISelect<{TARGET}Entity> Active{TARGET}Records(string {RELATED_OBJ}Id) =>
+            Active{TARGET}Records({RELATED_OBJ}Id, _freeSql);
+        /// <summary>
+        /// 可传入 uow.Orm，保证与 ForUpdate 同一事务
+        /// </summary>
+        private ISelect<{TARGET}Entity> Active{TARGET}Records(string {RELATED_OBJ}Id, IFreeSql orm) =>
+            orm.Select<{TARGET}Entity>()
+                .Where(x => x.{RELATED_OBJ}Id == {RELATED_OBJ}Id)
+                .Where(x => !x.IsDeleted)
+                .Where(x => {COUNT_FILTER});
+        
+        private async Task<int> CountActiveAsync(string {RELATED_OBJ}Id, IFreeSql orm = null) => (int)await Active{TARGET}Records({RELATED_OBJ}Id, orm ?? _freeSql).CountAsync();
+
+        private static int QuotaTtlSeconds => (int)TimeSpan.FromHours(24).TotalSeconds; 
+
         /// <summary>
         /// 原子扣减配额（基于 Lua 脚本，彻底消除竞态条件）
         /// 返回 true 表示扣减成功，false 表示名额已满或 Redis 不可用
         /// </summary>
         private async Task<bool> TryAcquireQuotaAsync(string {RELATED_OBJ}Id, int maxQuota)
         {
-            if (_redis == null) return true; // Redis 不可用时降级放行，由数据库兜底
+            if (_redis == null) return false; // Redis 不可用时返回 false, 由 Create 内 DB 兜底
 
             try
             {
@@ -315,35 +367,30 @@ return redis.call('DECR', KEYS[1])
                 if (result == -2) return false;  // 配额已耗尽
 
                 // result == -1：key 不存在，需要从数据库初始化（仅首次或 key 过期后触发）
-                var count = await _freeSql.Select<{TARGET}Entity>()
-                    .Where(x => x.{RELATED_OBJ}Id == {RELATED_OBJ}Id)
-                    .Where(x => {IsDelete, 有效状态字段 等字段或者其他条件过滤})
-                    .CountAsync();
-
-                var quota = maxQuota - (int)count;
+                var count = await CountActiveAsync({RELATED_OBJ}Id);
+                var quota = maxQuota - count;
                 if (quota <= 0) return false;
 
                 // 第2步：原子初始化并扣减（Lua 脚本保证只有一个请求能初始化，其余直接扣减）
                 // Lua脚本的原子性解决竞态条件主要体现在第2步, 第一次大量用户进来时存在并发, N个请求同时进来上面result都是-1, 然后N个请求同时走到第2步, 同时执行这个LUA_INIT_AND_ACQUIRE脚本, 但可以理解为它们是一个一个执行脚本的, 只有一个请求能初始化配额, 其他在此基础上进行扣减
-                var ttlSeconds = (int)TimeSpan.FromHours(24).TotalSeconds;
                 result = (long)await db.ScriptEvaluateAsync(
                     LUA_INIT_AND_ACQUIRE,
                     [key],
-                    [quota, ttlSeconds]);
+                    [quota, QuotaTtlSeconds]);
 
                 return result >= 0;
             }
             catch
             {
-                // Redis 异常时降级放行
-                return true;
+                // 异常也走 DB 兜底
+                return false;
             }
         }
 
         /// <summary>
         /// 原子释放配额（Redis INCR）
         /// </summary>
-        private async Task ReleaseQuotaAsync(string {RELATED_OBJ}Id)
+        private async Task ReleaseQuotaAsync(string {RELATED_OBJ}Id, int maxQuota, bool resyncIfMissing = true)
         {
             if (_redis == null) return;
 
@@ -351,12 +398,62 @@ return redis.call('DECR', KEYS[1])
             {
                 var db = _redis.GetDatabase();
                 var key = QUOTA_KEY_PREFIX + {RELATED_OBJ}Id;
-                await db.StringIncrementAsync(key);
+                var released = (long)await db.ScriptEvaluateAsync(LUA_RELEASE, new RedisKey[] { key });
+                if (released > 0) return;
+
+                // key 不存在或已过期：按 DB 重算 remaining，避免 INCR 造脏 key
+                if (!resyncIfMissing) return;
+                var activeCount = await CountActiveAsync({RELATED_OBJ}Id);
+                // 避免 DB 已超卖时 Redis 写入负数。
+                var remaining = Math.Max(0, maxQuota - activeCount);
+                await db.ScriptEvaluateAsync(
+                    LUA_SYNC,
+                    new RedisKey[] { key },
+                    new RedisValue[] { remaining, QuotaTtlSeconds });
             }
             catch
             {
                 // Redis 异常时忽略
             }
+        }
+
+        private async Task<{TARGET}Entity> CreateWithDbQuotaAsync({TARGET}InDto dto, int maxQuota)
+        {
+            using var uow = _freeSql.CreateUnitOfWork();
+            var orm = uow.Orm;
+            await orm.Select<{RELATED_OBJ}Entity>()
+                .Where(x => x.Id == dto.{RELATED_OBJ}Id && !x.IsDeleted)
+                .ForUpdate()
+                .FirstAsync();
+            var activeCount = await CountActiveAsync(dto.{RELATED_OBJ}Id, orm);
+            if (activeCount >= maxQuota)
+                throw new Exception("{提醒用户配额不足信息}");
+            var entity = new {TARGET}Entity { /* ... */ };
+            await orm.Insert(entity).ExecuteAffrowsAsync();
+            var count = await CountActiveAsync(dto.{RELATED_OBJ}Id, orm);
+            await orm.Update<{RELATED_OBJ}Entity>()
+                .Set(t => t.{COUNT_FIELD}, count)
+                .Where(t => t.Id == dto.{RELATED_OBJ}Id)
+                .ExecuteAffrowsAsync();
+            uow.Commit();
+            return entity;
+        }
+
+        private async Task<{TARGET}Entity> InsertAndUpdateCountAsync({TARGET}InDto dto)
+        {
+            var entity = new {TARGET}Entity
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                {RELATED_OBJ}Id = dto.{RELATED_OBJ}Id,
+                {其他字段}..
+            };
+            await _freeSql.Insert(entity).ExecuteAffrowsAsync();
+            var count = await CountActiveAsync(entity.{RELATED_OBJ}Id);
+            await _freeSql.Update<{RELATED_OBJ}Entity>()
+                .Set(t => t.{COUNT_FIELD}, count)
+                .Where(t => t.Id == entity.{RELATED_OBJ}Id)
+                .ExecuteAffrowsAsync();
+            return entity;
         }
 
         // 实际存在高并发的业务(并发添加数据)
@@ -367,43 +464,21 @@ return redis.call('DECR', KEYS[1])
                 .Where(t => t.Id == dto.{RELATED_OBJ}Id && !t.IsDeleted)
                 .FirstAsync() ?? throw new Exception("{关联对象名称}不存在");
 
-            // Redis 原子扣减配额，防止并发超卖
-            if (!await TryAcquireQuotaAsync(dto.{RELATED_OBJ}Id, {RELATED_OBJ}.{MAX_QUOTA_FIELD}))
-            {
-                throw new Exception("{提醒用户配额不足信息, 比如商品已售罄}");
-            }
+            var maxQuota = {RELATED_OBJ}.{MAX_QUOTA_FIELD};
 
-            try
+            if (await TryAcquireQuotaAsync(dto.{RELATED_OBJ}Id, maxQuota))
             {
-                var entity = new {TARGET}Entity
+                try
                 {
-                    Id = Guid.NewGuid().ToString("N"),
-                    {RELATED_OBJ}Id = dto.{RELATED_OBJ}Id,
-                    {其他字段}..
-                };
-
-                await _freeSql.Insert(entity).ExecuteAffrowsAsync();
-
-                // 先计算数量
-                var count = await _freeSql.Select<{TARGET}Entity>()
-                    .Where(r => r.{RELATED_OBJ}Id == entity.{RELATED_OBJ}Id)
-                    .Where(r => {Status, Enabled等状态条件, 可能无})
-                    .Where(r => !r.IsDeleted)
-                    .CountAsync();
-                // 再更新 计数字段
-                await _freeSql.Update<{RELATED_OBJ}Entity>()
-                    .Set(t => t.{COUNT_FIELD}, (int)count)
-                    .Where(t => t.Id == entity.{RELATED_OBJ}Id)
-                    .ExecuteAffrowsAsync();
-
-                return entity;
+                    return await InsertAndUpdateCountAsync(dto);
+                }
+                catch
+                {
+                    await ReleaseQuotaAsync(dto.{RELATED_OBJ}Id, maxQuota);
+                    throw;
+                }
             }
-            catch
-            {
-                // 操作失败，释放 Redis 配额
-                await ReleaseQuotaAsync(dto.{RELATED_OBJ}Id);
-                throw;
-            }
+            return await CreateWithDbQuotaAsync(dto, maxQuota);
         }
 
         // 用户发起取消操作(比如取消订单)
@@ -412,27 +487,30 @@ return redis.call('DECR', KEYS[1])
             var {TARGET} = await _freeSql.Select<{TARGET}Entity>()
                 .Where(r => r.Id == id && r.UserId == userId && !r.IsDeleted)
                 .FirstAsync() ?? throw new Exception("{TARGET}记录不存在");
+            
+            // 幂等：已取消直接返回，避免重复 Release
+            if ({TARGET}.Status == {TARGET}Status.Cancelled)
+                return;
 
             // 检查关联对象状态
             var {RELATED_OBJ} = await _freeSql.Select<{RELATED_OBJ}Entity>()
                 .Where(t => t.Id == {TARGET}.{RELATED_OBJ}Id)
-                .FirstAsync();
+                .FirstAsync() ?? throw new Exception(...);
+            var maxQuota = {RELATED_OBJ}.{MAX_QUOTA_FIELD};
 
             {校验逻辑} ...
 
             // 更新记录为取消状态, 更新记录更新时间
-            await _freeSql.Update<{TARGET}Entity>()
+            var affected = await _freeSql.Update<{TARGET}Entity>()
                 .Set(r => r.Status, {TARGET}Status.Cancelled)
                 .Set(r => r.UpdateTime, DateTime.Now)
                 .Where(r => r.Id == id)
+                .Where(r => r.Status != {TARGET}Status.Cancelled)  // 状态条件
                 .ExecuteAffrowsAsync();
+            if (affected == 0) return; // 已被别的请求取消
 
             // 先计算数量
-            var count = await _freeSql.Select<{TARGET}Entity>()
-                .Where(r => r.{RELATED_OBJ}Id == {TARGET}.{RELATED_OBJ}Id)
-                .Where(r => {Status, Enabled等状态条件, 可能无})
-                .Where(r => !r.IsDeleted)
-                .CountAsync();
+            var count = await CountActiveAsync({TARGET}.{RELATED_OBJ}Id);
             // 更新关联对象上的计数字段
             await _freeSql.Update<{RELATED_OBJ}Entity>()
                 .Set(t => t.{COUNT_FIELD}, (int)count)
@@ -440,7 +518,7 @@ return redis.call('DECR', KEYS[1])
                 .ExecuteAffrowsAsync();
 
             // 释放 Redis 配额
-            await ReleaseQuotaAsync({TARGET}.{RELATED_OBJ}Id);
+            await ReleaseQuotaAsync({TARGET}.{RELATED_OBJ}Id, maxQuota);
         }
     }
 }

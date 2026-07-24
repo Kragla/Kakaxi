@@ -24,6 +24,7 @@ until the model decides to stop. Production agents layer
 policy, hooks, and lifecycle controls on top.
 """
 
+import asyncio
 import os
 from pathlib import Path
 import re
@@ -34,20 +35,26 @@ import logging
 # pip install anthropic
 from anthropic import Anthropic
 from dotenv import load_dotenv
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client # 服务是SSE换sse_client
+from mcp.client.sse import sse_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 
+_ENV_FILE = Path(__file__).resolve().parent / ".env"
+print(f"Loading .env from: {_ENV_FILE} (exists={_ENV_FILE.exists()})")
 # 加载 .env 文件到环境变量(通常在程序入口处执行一次); override=True: 强制用 .env 覆盖系统环境变量
-load_dotenv(override=True)
+load_dotenv(_ENV_FILE, override=True)
 
 logger = logging.getLogger(__name__)
 WORKDIR = Path.cwd()
-SKILLS_DIR = WORKDIR / "skills"
+SKILLS_DIR = WORKDIR / "client/skills"
 print(f"Working directory: {WORKDIR}")
 print(f"Skills directory: {SKILLS_DIR}")
 # ANTHROPIC_BASE_URL:   目前是 https://api.kimi.com/coding/, 必须包月, 暂不可用; 也可以改成https://www.packyapi.com
 # LLM_BASE_URL:         目前是 https://api.moonshot.cn/v1, 按量(按Token消耗从充值的余额中扣取费用, 不会过期), 但是不支持ANTHROPIC协议
 BASE_URL = os.getenv("ANTHROPIC_BASE_URL")
 AUTH_TOKEN = os.environ["ANTHROPIC_AUTH_TOKEN"]
-MODEL = "deepseek-v4-pro"
+MODEL = os.getenv("MODEL")
 
 class TodoManager:
     VALID_STATUS = ("pending", "in_process", "done")
@@ -100,7 +107,7 @@ class SkillLoader:
         if not self.skills_dir.exists():
             return
         for f in sorted(self.skills_dir.rglob("SKILL.md")):
-            text = f.read_text()
+            text = f.read_text(encoding="utf-8")
             meta, body = self._parse_frontmatter(text)
             name = meta.get("name", f.parent.name)
             self.skills[name] = {"meta": meta, "body": body, "path": str(f)}
@@ -142,12 +149,113 @@ client = Anthropic(base_url=BASE_URL, auth_token=AUTH_TOKEN)
 
 TODO = TodoManager()
 SKILL_LOADER = SkillLoader(SKILLS_DIR)
+
+# MCP
+MCP_TOKEN = os.getenv("MCP_TOKEN")
+MCP_ENDPOINTS = [u.strip() for u in os.getenv("MCP_ENDPOINTS", "").split(",") if u.strip()]
+MCP_TRANSPORT = os.getenv("MCP_TRANSPORT", "streamable").lower()  # streamable | sse
+
+# 工具名 -> 该工具所在的 MCP URL
+MCP_TOOL_URLS: dict[str, str] = {}
+# 转成 Anthropic tools 列表（启动时填充）
+MCP_ANTHROPIC_TOOLS: list[dict] = []
+def _mcp_headers() -> dict:
+    if not MCP_TOKEN:
+        return {}
+    return {"Authorization": f"Bearer {MCP_TOKEN}"}
+def _tool_to_anthropic(tool) -> dict:
+    schema = tool.inputSchema
+    if not isinstance(schema, dict):
+        schema = {"type": "object", "properties": {}}
+    return {
+        "name": tool.name,
+        "description": (tool.description or tool.name)[:800],
+        "input_schema": schema,
+    }
+async def _list_tools_from_url(url: str) -> list:
+    headers = _mcp_headers()
+    if MCP_TRANSPORT == "sse":
+        async with sse_client(url, headers=headers) as streams:
+            read, write = streams[0], streams[1]
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                listed = await session.list_tools()
+                return list(listed.tools)
+    # 推荐：新 streamable API
+    async with create_mcp_http_client(headers=headers) as http_client:
+        async with streamable_http_client(url, http_client=http_client) as streams:
+            read, write = streams[0], streams[1]
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                listed = await session.list_tools()
+                return list(listed.tools)
+def load_mcp_tools(local_tool_names: set[str]) -> list[dict]:
+    """启动时调用：拉取各 MCP 工具，写入 MCP_TOOL_URLS / MCP_ANTHROPIC_TOOLS。"""
+    MCP_TOOL_URLS.clear()
+    MCP_ANTHROPIC_TOOLS.clear()
+    out: list[dict] = []
+    if not MCP_ENDPOINTS:
+        print("[mcp] MCP_ENDPOINTS 为空，跳过 MCP")
+        return out
+    for url in MCP_ENDPOINTS:
+        print(f"[mcp] 连接: {url} (transport={MCP_TRANSPORT})")
+        try:
+            tools = asyncio.run(_list_tools_from_url(url))
+        except Exception as e:
+            print(f"[mcp] 连接失败 {url}: {e}")
+            continue
+        for t in tools:
+            if t.name in local_tool_names or t.name in MCP_TOOL_URLS:
+                print(f"[mcp] 跳过重名: {t.name}")
+                continue
+            MCP_TOOL_URLS[t.name] = url
+            item = _tool_to_anthropic(t)
+            MCP_ANTHROPIC_TOOLS.append(item)
+            out.append(item)
+            print(f"[mcp] + {t.name}")
+    print(f"[mcp] 共加载 {len(out)} 个工具")
+    return out
+async def _call_mcp_tool_async(name: str, arguments: dict) -> str:
+    url = MCP_TOOL_URLS[name]
+    headers = _mcp_headers()
+    if MCP_TRANSPORT == "sse":
+        async with sse_client(url, headers=headers) as streams:
+            read, write = streams[0], streams[1]
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                result = await session.call_tool(name, arguments=arguments or {})
+                parts = [
+                    getattr(c, "text", None) or str(c) for c in result.content
+                ]
+                text = "\n".join(parts).strip()
+                return text[:50000] if text else "(empty mcp result)"
+    async with create_mcp_http_client(headers=headers) as http_client:
+        async with streamable_http_client(url, http_client=http_client) as streams:
+            read, write = streams[0], streams[1]
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                result = await session.call_tool(name, arguments=arguments or {})
+                parts = [
+                    getattr(c, "text", None) or str(c) for c in result.content
+                ]
+                text = "\n".join(parts).strip()
+                return text[:50000] if text else "(empty mcp result)"
+def call_mcp_tool(name: str, arguments: dict) -> str:
+    if name not in MCP_TOOL_URLS:
+        return f"Unknown MCP tool: {name}"
+    try:
+        return asyncio.run(_call_mcp_tool_async(name, arguments))
+    except Exception as e:
+        return f"Error calling MCP tool {name}: {e}"
+
+
 # SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
 SYSTEM = f"""You are a coding agent at {WORKDIR}.
 Act, don't just explain. Prefer tools to investigate and fix problems in the workspace.
 When a task matches specialized knowledge below, call load_skill first, then follow that skill. For ordinary coding/shell work, use bash and file tools directly—do not wait for a skill.
 Skills available:
-{SKILL_LOADER.get_descriptions()}"""
+{SKILL_LOADER.get_descriptions()}
+MCP tools (app_*/form_*/business_* etc.) are available when listed by the server; for write operations ask the user before calling."""
 SUBAGENT_SYSTEM = f"You are a coding subagent at {WORKDIR}. Complete the given task, then summarize your findings."
 
 CHILD_TOOLS = [
@@ -226,26 +334,25 @@ CHILD_TOOLS = [
         }
     }
 ]
-PARENT_TOOLS = CHILD_TOOLS + [
-    {
-        "name": "task",
-        "description": "Spawn a subagent with fresh context. It shares the filesystem but not conversation history.",
-        "input_schema": {
-            "type": "object",
-            "properties": {
-                "prompt": {
-                    "type": "string"
-                },
-                "description": {
-                    "type": "string",
-                    "description": "Short description of the task"
-                }
+TASK_TOOL = {
+    "name": "task",
+    "description": "Spawn a subagent with fresh context. It shares the filesystem but not conversation history.",
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "prompt": {"type": "string"},
+            "description": {
+                "type": "string",
+                "description": "Short description of the task",
             },
-            "required": ["prompt"]
-        }
+        },
+        "required": ["prompt"],
     },
-]
-
+}
+# 本地工具名，用于和 MCP 去重
+_LOCAL_NAMES = {t["name"] for t in CHILD_TOOLS} | {"task"}
+load_mcp_tools(_LOCAL_NAMES)
+PARENT_TOOLS = CHILD_TOOLS + [TASK_TOOL] + MCP_ANTHROPIC_TOOLS
 
 TOOL_HANDLERS = {
     "bash":       lambda **kw: run_bash(kw["command"]),
@@ -282,7 +389,7 @@ def write_file(path: str, content: str) -> str:
         # with open(path, "w", encoding="utf-8") as f:
         #     f.write(content)
         # return f"File written: {path}"
-        fp.write_text(content)
+        fp.write_text(content, encoding="utf-8")
         return f"Wrote {len(content)} bytes({path})"
     except Exception as e:
         return f"Error writing file {path}: {e}"
@@ -290,7 +397,7 @@ def write_file(path: str, content: str) -> str:
 
 def read_file(path: str, limit: int = None) -> str:
     try:
-        lines = safe_path(path).read_text().splitlines()
+        lines = safe_path(path).read_text(encoding="utf-8").splitlines()
         if limit and limit < len(lines):
             lines = lines[:limit] + [f"... ({len(lines) - limit} more)"]
         return "\n".join(lines)[:50000]
@@ -301,10 +408,10 @@ def read_file(path: str, limit: int = None) -> str:
 def edit_file(path: str, old_text: str, new_text: str) -> str:
     try:
         fp = safe_path(path)
-        content = fp.read_text()
+        content = fp.read_text(encoding="utf-8")
         if old_text not in content:
             return f"Error: Text not found in {path}"
-        fp.write_text(content.replace(old_text, new_text, 1))
+        fp.write_text(content.replace(old_text, new_text, 1), encoding="utf-8")
         return f"Edited {path}"
     except Exception as e:
         return f"Error: {e}"
@@ -350,9 +457,14 @@ def agent_loop(messages: list):
                     print(f"> task: {desc}")
                     output = run_subagent(prompt)
                 else:
-                    handler = TOOL_HANDLERS.get(block.name)
                     try:
-                        output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
+                        #output = handler(**block.input) if handler else f"Unknown tool: {block.name}"
+                        if block.name in TOOL_HANDLERS:
+                            output = TOOL_HANDLERS[block.name](**dict(block.input))
+                        elif block.name in MCP_TOOL_URLS:
+                            output = call_mcp_tool(block.name, dict(block.input))
+                        else:
+                            output = f"Unknown tool: {block.name}"
                     except Exception as e:
                         output = f"Error: {e}"
                     print(f"> {block.name}:")
