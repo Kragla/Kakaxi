@@ -166,7 +166,7 @@ if (data.Count > 0)
     var first = data.First();
     string[] keys = first.Keys.ToArray();
     string insertStatement = $"insert into {backedTable}({string.Join(',', keys)}) values({string.Join(',', keys.Select(k => $":{k}"))})";
-    using var conn = new OracleConnection(ids4Conn);
+    using var conn = new OracleConnection(targetConn);
     conn.Open();
     foreach (var dataItem in data)
     {

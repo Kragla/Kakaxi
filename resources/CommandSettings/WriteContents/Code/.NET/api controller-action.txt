@@ -243,3 +243,10 @@ static void AddSwagger(IServiceCollection services, ApiConfiguration apiConfigur
         });
     }
 }
+
+### 响应400 xxx is required 框架默认string类型参数是Required, AddControllers()后面添加MvcOptions配置
+// 追加 MvcOptions 配置
+services.Configure<MvcOptions>(options =>
+{
+    options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true;
+});

@@ -28,6 +28,7 @@ import asyncio
 import os
 from pathlib import Path
 import re
+import time
 import yaml
 import subprocess
 import logging
@@ -243,10 +244,15 @@ async def _call_mcp_tool_async(name: str, arguments: dict) -> str:
 def call_mcp_tool(name: str, arguments: dict) -> str:
     if name not in MCP_TOOL_URLS:
         return f"Unknown MCP tool: {name}"
-    try:
-        return asyncio.run(_call_mcp_tool_async(name, arguments))
-    except Exception as e:
-        return f"Error calling MCP tool {name}: {e}"
+    last_err = None
+    for attempt in range(2):
+        try:
+            return asyncio.run(_call_mcp_tool_async(name, arguments))
+        except Exception as e:
+            last_err = e
+            # 每次调用都是新建会话, 偶发的网关异常(如 Unexpected content type / session 失效)重试一次即可
+            print(f"[mcp] {name} 调用失败({type(e).__name__}: {e})" + (", 重试中..." if attempt == 0 else ""))
+    return f"Error calling MCP tool {name}: {last_err}"
 
 
 # SYSTEM = f"You are a coding agent at {os.getcwd()}. Use bash to solve tasks. Act, don't explain."
@@ -417,10 +423,26 @@ def edit_file(path: str, old_text: str, new_text: str) -> str:
         return f"Error: {e}"
     
 
+def llm_call(messages: list, system: str, tools: list, max_tokens: int = 8000, max_retries: int = 4):
+    """LLM 请求 + 重试: 网关偶发 4xx/5xx/超时时不让整个 Agent 直接挂掉。"""
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            return client.messages.create(model=MODEL, system=system, messages=messages, tools=tools, max_tokens=max_tokens)
+        except Exception as e:
+            last_err = e
+            if attempt == max_retries - 1:
+                break
+            wait = 2 * (attempt + 1)
+            print(f"[llm] 请求失败({type(e).__name__}: {e}), {wait}s 后重试 ({attempt + 1}/{max_retries - 1})")
+            time.sleep(wait)
+    raise last_err
+
+
 def run_subagent(prompt: str) -> str:
     sub_messages = [{"role": "user", "content": prompt}]
     for _ in range(30): # 最多30轮
-        response = client.messages.create(model=MODEL, system=SUBAGENT_SYSTEM, messages=sub_messages, tools=CHILD_TOOLS, max_tokens=8000)
+        response = llm_call(sub_messages, SUBAGENT_SYSTEM, CHILD_TOOLS)
         sub_messages.append({"role": "assistant", "content": response.content})
         if response.stop_reason != "tool_use":
             break
@@ -438,7 +460,7 @@ def run_subagent(prompt: str) -> str:
 def agent_loop(messages: list):
     rounds_since_todo = 0
     while True:
-        response = client.messages.create(model=MODEL, system=SYSTEM, messages=messages, tools=PARENT_TOOLS, max_tokens=8000,)
+        response = llm_call(messages, SYSTEM, PARENT_TOOLS)
         # Append assistant turn
         messages.append({"role": "assistant", "content": response.content})
         # 如果模型的结束原因不是 "tool_use", 就结束循环; 反之, 就是要使用工具, 模型将使用工具获取信息, 然后继续分析问题, 直到模型不再需要使用工具为止(一旦不使用工具那么说明模型已经给出最终答案)
@@ -490,7 +512,20 @@ if __name__ == "__main__":
         if query.strip().lower() in ("q", "exit", ""):
             break
         history.append({"role": "user", "content": query})
-        agent_loop(history)
+        try:
+            agent_loop(history)
+        except Exception as e:
+            # 出错时不让 REPL 直接退出; 并保证 history 对 API 仍然合法
+            print(f"\033[31m[agent] 异常: {type(e).__name__}: {e}\033[0m")
+            if history and history[-1]["role"] == "assistant" and isinstance(history[-1]["content"], list):
+                dangling = [b for b in history[-1]["content"] if getattr(b, "type", None) == "tool_use"]
+                if dangling:
+                    # assistant 发出了 tool_use 但还没回填结果就炸了, 补一个错误结果, 否则下一轮请求会被 API 拒绝
+                    history.append({"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": b.id, "content": f"Error: agent interrupted ({type(e).__name__})"}
+                        for b in dangling
+                    ]})
+            continue
         response_content = history[-1]["content"]
         if isinstance(response_content, list):
             for block in response_content:

@@ -1,0 +1,42 @@
+### nvm 1. git-install.txt
+cd /usr/local/;git clone https://github.com/nvm-sh/nvm.git .nvm;git checkout v0.39.7;. ./nvm.sh
+cat << NVM_ENV >> ~/.profile
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
+[ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
+NVM_ENV
+source ~/.profile
+
+### nvm 2. install latest node.txt
+nvm install node;nvm use node
+
+### nvm install node14.txt
+nvm install v14.21.3
+
+### nvm 切换源 淘宝 npm node.txt
+nvm npm_mirror https://npmmirror.com/mirrors/npm/;nvm node_mirror https://npmmirror.com/mirrors/node/;npm config set registry https://registry.npmmirror.com
+
+
+
+### fnm 1. install
+curl -fsSL https://www.fnmnode.com/install.sh | bash
+
+### fnm 2. 配置shell
+LINE='eval "$(fnm env --use-on-cd --node-dist-mirror=https://npmmirror.com/mirrors/node)"'
+
+if grep -qxF "$LINE" ~/.bashrc; then
+  echo "已存在，无需添加"
+else
+  echo "$LINE" >> ~/.bashrc
+  echo "已添加到 ~/.bashrc"
+  source ~/.bashrc
+fi
+
+### fnm 3. 查看版本
+fnm --version
+
+### fnm 4. 安装最新LTS版本nodejs
+fnm install --lts
+
+### fnm 5. 安装指定版本
+fnm install 20

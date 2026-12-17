@@ -1,0 +1,29 @@
+### apt 切换源 bfsu.edu.cn
+mv /etc/apt/sources.list /etc/apt/sources.list.bak; echo "deb https://mirrors.bfsu.edu.cn/debian/ bookworm main contrib non-free non-free-firmware" > /etc/apt/sources.list; echo "deb https://mirrors.bfsu.edu.cn/debian/ bookworm-updates main contrib non-free non-free-firmware" >> /etc/apt/sources.list; echo "deb https://mirrors.bfsu.edu.cn/debian/ bookworm-backports main contrib non-free non-free-firmware" >> /etc/apt/sources.list; echo "deb https://mirrors.bfsu.edu.cn/debian-security bookworm-security main contrib non-free non-free-firmware" /etc/apt/sources.list
+
+### apt 切换源 tuna.tsinghua.edu.cn
+tee /etc/apt/sources.list > /dev/null <<'EOF'
+deb https://mirrors.tuna.tsinghua.edu.cn/debian trixie main contrib non-free-firmware
+deb https://mirrors.tuna.tsinghua.edu.cn/debian-security trixie-security main contrib non-free-firmware
+deb https://mirrors.tuna.tsinghua.edu.cn/debian trixie-updates main contrib non-free-firmware
+EOF
+
+### 设置静态IP nmcli
+nmcli connection show
+
+sudo nmcli connection modify "Wired connection 1" \
+  ipv4.method manual \
+  ipv4.addresses 192.168.1.50/24 \
+  ipv4.gateway 192.168.1.1 \
+  ipv4.dns "8.8.8.8 114.114.114.114" \
+  ipv4.ignore-auto-dns yes
+nmcli connection up "Wired connection 1"
+
+### 设置静态IP vim /etc/network/interfaces
+iface ens33 inet static
+    address 192.168.1.100
+    netmask 255.255.255.0
+    gateway 192.168.1.1
+    dns-nameservers 8.8.8.8 114.114.114.114
+
+systemctl restart networking.service

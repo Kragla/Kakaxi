@@ -25,6 +25,14 @@ using (StreamReader sr = new StreamReader("SOURCE_FILE_PATH")) {
 }
 
 
+### 读写 - Stream MemoryStream <- IFormFile
+await using (var ms = new MemoryStream())
+{
+    await dto.File.CopyToAsync(ms);
+    // byte[] buffer = ms.ToArray();
+}
+
+
 ### 读写 - Stream MemoryStream <- byte[] <- file
 var fileStream = new MemoryStream(File.ReadAllBytes(TARGET_FILE_PATH));
 

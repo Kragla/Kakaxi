@@ -1,0 +1,26 @@
+### centos - 安装最新版 sdk - 下载脚本安装
+cd /usr/local/;yum install centos-release-scl -y;yum install devtoolset-8 -y;source /opt/rh/devtoolset-8/enable;yum install wget;wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh;chmod +x ./dotnet-install.sh;./dotnet-install.sh --version latest;dotnet --list-sdks;rm -f ./dotnet-install.sh;
+# echo 'export DOTNET_ROOT=$HOME/.dotnet' >> ~/.bashrc;echo 'export PATH=$PATH:$HOME/.dotnet' >> ~/.bashrc;source ~/.bashrc
+
+
+### centos - 安装.net8.0 sdk - 下载脚本安装
+yum update;yum install centos-release-scl -y;yum install devtoolset-8 -y;source /opt/rh/devtoolset-8/enable;yum install wget -y;wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh;chmod +x ./dotnet-install.sh;./dotnet-install.sh --channel 8.0;rm -f dotnet-install.sh;
+# echo 'export DOTNET_ROOT=$HOME/.dotnet' >> ~/.bashrc;echo 'export PATH=$PATH:$HOME/.dotnet' >> ~/.bashrc;source ~/.bashrc
+
+
+### debian11 - 安装.net8.0 sdk - 下载脚本安装
+apt-get update;apt-get install wget -y;wget https://dot.net/v1/dotnet-install.sh -O dotnet-install.sh;chmod +x ./dotnet-install.sh;./dotnet-install.sh --channel 8.0;rm -f dotnet-install.sh
+# echo 'export DOTNET_ROOT=$HOME/.dotnet' >> ~/.bashrc;echo 'export PATH=$PATH:$HOME/.dotnet' >> ~/.bashrc;source ~/.bashrc
+
+
+### 安装.net8.0 sdk - 包管理工具 - ubuntu
+wget https://packages.microsoft.com/config/ubuntu/20.04/packages-microsoft-prod.deb -O packages-microsoft-prod.deb;dpkg -i packages-microsoft-prod.deb;rm packages-microsoft-prod.deb;apt-get update;apt-get install -y dotnet-sdk-8.0
+
+
+### 安装.net8.0 sdk - 包管理工具 - debian11
+apt-get update;apt-get install wget -y;wget https://packages.microsoft.com/config/debian/11/packages-microsoft-prod.deb -O packages-microsoft-prod.deb;sudo dpkg -i packages-microsoft-prod.deb;rm packages-microsoft-prod.deb;sudo apt-get install -y dotnet-sdk-8.0
+
+
+### 安装.net8.0 sdk - 包管理工具 - debian12
+wget https://packages.microsoft.com/config/debian/12/packages-microsoft-prod.deb -O packages-microsoft-prod.deb;dpkg -i packages-microsoft-prod.deb;rm packages-microsoft-prod.deb;apt-get update;apt-get install -y dotnet-sdk-8.0
+
